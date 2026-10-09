@@ -3,7 +3,6 @@ from PIL import Image
 import numpy as np
 from typing import Optional, Dict, Any, List, Tuple, Sequence
 import os
-
 def _load_image_or_npy(path: str | Path) -> np.ndarray:
     p = Path(path)
     if p.suffix.lower() == ".npy":
@@ -494,6 +493,7 @@ def map_tp_fp_fn(
     roi_style: str = "outline",
     background: np.ndarray | Image.Image | str | os.PathLike | None = None,
     save_path: str | os.PathLike | None = None,
+    outline_width: int = 1,    
 ):
     """
     Build a TP/FP/FN map from labeled GT and prediction masks.
@@ -504,6 +504,7 @@ def map_tp_fp_fn(
         iou_threshold: IoU threshold used for TP matching.
         tp_color/fp_color/fn_color: RGB color tuple in [0,255] or matplotlib color.
         roi_style: "outline" for object contours or "bbox" for axis-aligned boxes.
+        outline_width: Outline or bounding-box stroke width, in pixels.        
         alpha: Overlay opacity in [0,1].
         background: Optional base image used for overlay. Accepts:
             - HW or HWC ndarray,
@@ -516,7 +517,7 @@ def map_tp_fp_fn(
     """
     from zf_cht_cell_counter.eval.metrics import _intersection_over_union
     from scipy.optimize import linear_sum_assignment
-    from scipy.ndimage import binary_erosion
+    from scipy.ndimage import binary_dilation, binary_erosion
     from matplotlib.colors import to_rgb
     import matplotlib.pyplot as plt
     
@@ -531,6 +532,12 @@ def map_tp_fp_fn(
     if roi_style not in {"outline", "bbox"}:
         raise ValueError(f"roi_style must be 'outline' or 'bbox', got {roi_style}")
 
+    if (
+        isinstance(outline_width, bool)
+        or not isinstance(outline_width, (int, np.integer))
+        or outline_width < 1
+    ):
+        raise ValueError(f"outline_width must be a positive integer, got {outline_width}")
     if not np.issubdtype(gt.dtype, np.integer):
         gt = gt.astype(np.int32, copy=False)
     if not np.issubdtype(pred.dtype, np.integer):
@@ -625,14 +632,20 @@ def map_tp_fp_fn(
             if ys.size == 0:
                 return np.zeros_like(obj, dtype=bool)
             roi = np.zeros_like(obj)
-            roi[ys.min(): ys.max() + 1, xs.min()] = True
-            roi[ys.min(): ys.max() + 1, xs.max()] = True
-            roi[ys.min(), xs.min(): xs.max() + 1] = True
-            roi[ys.max(), xs.min(): xs.max() + 1] = True
+            min_y, max_y = int(ys.min()), int(ys.max())
+            min_x, max_x = int(xs.min()), int(xs.max())
+            width = min(outline_width, max_y - min_y + 1, max_x - min_x + 1)
+            roi[min_y : max_y + 1, min_x : min_x + width] = True
+            roi[min_y : max_y + 1, max_x - width + 1 : max_x + 1] = True
+            roi[min_y : min_y + width, min_x : max_x + 1] = True
+            roi[max_y - width + 1 : max_y + 1, min_x : max_x + 1] = True
             return roi
         eroded = binary_erosion(obj)
-        return obj & (~eroded)
-
+        contour = obj & (~eroded)
+        if outline_width == 1:
+            return contour
+        return binary_dilation(contour, iterations=outline_width - 1)
+      
     for pid in matched_pred:
         roi = _object_roi(pred, pid)
         overlay[roi] = (1.0 - alpha) * overlay[roi] + alpha * tp_rgb
@@ -670,6 +683,7 @@ def map_tp_fp_fn(
     
     return np.clip(overlay, 0, 255).astype(np.uint8), summary
 
+cbar_tick_fontsize = 7
 def save_stitched_seg_weight_panel(
     *,
     file_path: str | os.PathLike,
@@ -758,51 +772,90 @@ def save_stitched_seg_weight_panel(
     save_dir.mkdir(parents=True, exist_ok=True)
 
     view_h, view_w = raw_view.shape[:2]
-    image_width_in = 8.0
-    panel_height_in = image_width_in * view_h / max(view_w, 1)
-    total_panel_height_in = 3.0 * panel_height_in
-    
-    # Ratio-based left layout
-    tick_label_width_in = image_width_in / 6.0   # tick-label/text space = 1/6 image width
-    cbar_width_in = image_width_in / 4.0         # colorbar width = 1/4 image width
-    cbar_to_img_gap_in = 0.03 * image_width_in   # small gap
-    right_margin_in = 0.0
-    
-    cbar_tick_fontsize = 56
-    
-    fig_width_in = (
-        tick_label_width_in
-        + cbar_width_in
-        + cbar_to_img_gap_in
-        + image_width_in
-        + right_margin_in
+
+    # Final manuscript dimensions
+    target_width_in = 6.0
+    output_dpi = 300
+
+    # Fixed physical dimensions for the colorbar area
+    tick_label_width_in = 0.25
+    cbar_width_in = 0.10
+    cbar_to_img_gap_in = 0.05
+
+    fig_width_px = round(target_width_in * output_dpi)
+
+    tick_label_width_px = round(tick_label_width_in * output_dpi)
+    cbar_width_px = round(cbar_width_in * output_dpi)
+    cbar_to_img_gap_px = round(cbar_to_img_gap_in * output_dpi)
+
+    # Give all remaining width to the zebrafish images
+    image_width_px = (
+        fig_width_px
+        - tick_label_width_px
+        - cbar_width_px
+        - cbar_to_img_gap_px
     )
-    fig_height_in = total_panel_height_in
-    
+
+    # Preserve the original zebrafish image aspect ratio
+    panel_height_px = round(image_width_px * view_h / view_w)
+    fig_height_px = 3 * panel_height_px
+
     fig = plt.figure(
-        figsize=(fig_width_in, fig_height_in),
+        figsize=(
+            fig_width_px / output_dpi,
+            fig_height_px / output_dpi,
+        ),
+        dpi=output_dpi,
         constrained_layout=False,
+        facecolor="white",
     )
-    
-    # Convert inch positions to figure fractions
-    x_cbar = tick_label_width_in / fig_width_in
-    w_cbar = cbar_width_in / fig_width_in
-    
-    x_img = (tick_label_width_in + cbar_width_in + cbar_to_img_gap_in) / fig_width_in
-    w_img = image_width_in / fig_width_in
-    
-    h_panel = panel_height_in / fig_height_in
-    
-    ax_wgt = fig.add_axes([x_img, 0.0, w_img, h_panel])
-    ax_seg = fig.add_axes([x_img, h_panel, w_img, h_panel])
-    ax_img = fig.add_axes([x_img, 2.0 * h_panel, w_img, h_panel])
-    
-    cax = fig.add_axes([x_cbar, 0.0, w_cbar, 1.0])
-    imshow_kwargs = dict(
-        interpolation="nearest",
-        resample=False,
-        aspect="auto",
-    )
+
+    # Convert pixel positions into figure fractions
+    x_cbar = tick_label_width_px / fig_width_px
+    w_cbar = cbar_width_px / fig_width_px
+
+    x_img = (
+        tick_label_width_px
+        + cbar_width_px
+        + cbar_to_img_gap_px
+    ) / fig_width_px
+
+    w_img = image_width_px / fig_width_px
+    h_panel = panel_height_px / fig_height_px
+
+    ax_wgt = fig.add_axes([
+        x_img,
+        0,
+        w_img,
+        h_panel,
+    ])
+
+    ax_seg = fig.add_axes([
+        x_img,
+        h_panel,
+        w_img,
+        h_panel,
+    ])
+
+    ax_img = fig.add_axes([
+        x_img,
+        2 * h_panel,
+        w_img,
+        h_panel,
+    ])
+
+    cax = fig.add_axes([
+        x_cbar,
+        0,
+        w_cbar,
+        1,
+    ])
+
+    imshow_kwargs = {
+        "interpolation": "nearest",
+        "resample": False,
+        "aspect": "auto",
+    }
 
     ax_img.imshow(raw_view, **imshow_kwargs)
     ax_img.axis("off")
@@ -822,15 +875,17 @@ def save_stitched_seg_weight_panel(
     cb.ax.tick_params(
         axis="y",
         which="both",
-        labelsize=cbar_tick_fontsize,
+        labelsize=6,       # Final font size at 6-inch placement
         right=False,
         left=True,
         labelright=False,
         labelleft=True,
         direction="out",
-        length=2,
-        pad=2,
+        length=1.5,
+        width=0.5,
+        pad=1.5,
     )
+
     cb.outline.set_linewidth(0.5)
 
     cax.yaxis.set_ticks_position("left")
@@ -839,12 +894,25 @@ def save_stitched_seg_weight_panel(
 
     save_path = save_dir / f"{root_name}_seg_weight_panel.png"
 
-    fig.savefig(
-        save_path,
-        dpi=300,
-        pad_inches=0,
-    )
+    with matplotlib.rc_context({
+        "savefig.bbox": None,
+        "savefig.pad_inches": 0,
+    }):
+        fig.savefig(
+            save_path,
+            dpi=output_dpi,
+            bbox_inches=None,
+            pad_inches=0,
+            facecolor="white",
+        )
 
     plt.close(fig)
 
-    return save_path
+    expected_size = (fig_width_px, fig_height_px)
+
+    with Image.open(save_path) as saved_image:
+        if saved_image.size != expected_size:
+            raise RuntimeError(
+                "Saved panel has unexpected dimensions: "
+                f"expected {expected_size}, got {saved_image.size}"
+            )

@@ -167,7 +167,6 @@ class VGGBlock(nn.Module):
     def forward(self, x):
         return self.block(x)
 
-
 class unet_plus_plus(nn.Module):
     """
     FROM CODEX 

@@ -107,12 +107,13 @@ def cc_watershed_cellwise(
     *,
     min_distance: int,
     thr_relative: float = 0.1,
+    gaussian_sigma: float = 1
 ):
     cc = sk_label(yb, return_num=False)
     out = np.zeros_like(cc, dtype=np.int32)
     img_smooth = gaussian( # smooth once globally
         img_np.astype(np.float32, copy=False),
-        sigma=1.0,
+        sigma=gaussian_sigma,
         preserve_range=True,
     )
     next_id = 1
@@ -350,12 +351,12 @@ def segment_cells_watershed_from_probs_rel(
     med_cell_area: float,
     ninety_five_perc_area: float,
     cht_binary_np: Optional[np.ndarray] = None,
-    thr_relative: float = 0.25, ## multiply number to max intensity
-    minsize_frac_area: float = 0.4, ## minimal fraction of median area
+    thr_relative: float = 0.20, ## multiply number to max intensity
+    minsize_frac_area: float = 0.25, ## minimal fraction of median area
     min_distance_frac_radius: float = 0.25, ## minimum frac of cell radius to count as diff points in watershed
     niter: int = 20,
-    pathway: str = "peak_augmented_fps",
-    gaussian_sigma: float = 0.75,
+    pathway: str = "legacy",
+    gaussian_sigma: float = 0.25,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
     if pathway not in {"legacy", "peak_augmented_fps"}:
@@ -412,7 +413,8 @@ def segment_cells_watershed_from_probs_rel(
                                         img_np=img_np,
                                         yb=yb,
                                         min_distance=min_distance,
-                                        thr_relative=thr_relative
+                                        thr_relative=thr_relative,
+                                        gaussian_sigma=gaussian_sigma
                                         )
     fps_mask = fps_whole_one_img(
         wshd_mask=watershed_mask,
