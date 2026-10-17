@@ -1,0 +1,7 @@
+# Optional checkout-local mirror for large pretrained artifacts. Normal users
+# rely on Hugging Face's standard cache outside this repository.
+/local_models/
+
+# Python-generated files
+__pycache__/
+*.py[cod]

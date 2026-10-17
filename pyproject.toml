@@ -14,14 +14,16 @@ dependencies = [
   "pandas>=2.3,<3",
   "pillow>=11.3.0",
   "polars>=1.32,<2",
+  "psutil",
   "read-roi==1.6.0",
   "scipy>=1.15.2",
   "scikit-image==0.25.*",
   "torch>=2.7.1",
   "torchvision>=0.22.1",
+  "tifffile",
   "tqdm>=4.67,<5"
 ]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 authors = [
   {name = "Xavier Vesco", email = "xavierbuckeye@gmail.com"},
   {name = "Bradley Blaser", email = "Bradley.Blaser@osumc.edu"}
@@ -35,7 +37,11 @@ license = "MIT"
 keywords = ["zebrafish", "hematopoietic", "stem cells", "cell counter"]
 classifiers = [
   "Development Status :: 3 - Alpha",
-  "Programming Language :: Python"
+  "Programming Language :: Python",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12"
 ]
 
 [project.optional-dependencies]
@@ -53,6 +59,5 @@ Repository = "https://github.com/x-vesco/zf_cht_cell_counter.git"
 [project.scripts]
 run_count = "zf_cht_cell_counter.cli.run_count:main"
 train_count = "zf_cht_cell_counter.cli.train_count:main"
-gen_config = "zf_cht_cell_counter.gen_config:main"
+gen_config = "zf_cht_cell_counter.cli.gen_config:main"
 sweep_train_splits = "zf_cht_cell_counter.cli.sweep_train_splits:main"
-
