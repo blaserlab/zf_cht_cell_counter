@@ -13,10 +13,9 @@ The full pipeline learns two different targets:
    positive integer ID. This is an instance map, not a binary mask and not just
    a count.
 
-Both targets are needed for end-to-end fine-tuning. A user who only wants to
-adapt CHT localization can provide the CHT annotations and train in `tail`
-mode. The current full training pipeline copies only images for which it can
-also find the required annotation sidecars.
+Both targets are needed for end-to-end fine-tuning. The current `train_count` pipeline requires both annotation sidecars even in
+`tail` mode. Tail mode stops after CHT training/inference; it does not relax
+the initial sidecar requirement. See [current workflows](workflows.md).
 
 ## Important limitation of the current converter
 
@@ -35,6 +34,10 @@ interpretation of `_seg.npy`; a normalized dataset export may additionally
 write the resulting two-dimensional integer array without changing its labels.
 
 ## Proposed user workflow
+
+The `zf-annotate` commands below are proposals, not installed commands. Dataset
+ZIP tooling is implemented separately in [dataset packaging](dataset_packaging.md).
+Use train/test/validation as defined in [current workflows](workflows.md).
 
 ### 1. Create a dataset project
 
@@ -156,7 +159,7 @@ Predefine adjudication rules and report:
 - disagreement stratified by microscope, image size, experimental batch, and
   image-quality category.
 
-Do not use the held-out publication test set to tune annotation rules,
+Do not use the held-out publication validation set to tune annotation rules,
 thresholds, or hyperparameters.
 
 ### 7. Freeze a dataset release
@@ -173,7 +176,7 @@ Only after dataset validation should `train_count` consume the frozen export.
 Record the starting model commit, dataset version/checksum, random seeds,
 split-grouping variables, preprocessing configuration, package commit, Python
 environment, hardware, checkpoint, and selected thresholds. Always evaluate on
-the untouched held-out test group and compare against the unmodified pretrained
+the untouched held-out validation group and compare against the unmodified pretrained
 model.
 
 ### 9. Compare a user's images with the supported domains

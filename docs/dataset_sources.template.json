@@ -1,0 +1,6 @@
+{
+  "keyence": {"train": [], "test": [], "validation": []},
+  "chem_screen": {"train": [], "test": [], "validation": []},
+  "chem_screen_large_files": {"train": [], "test": [], "validation": []},
+  "uw_images": {"train": [], "test": [], "validation": []}
+}

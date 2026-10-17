@@ -6,37 +6,9 @@ import os
 import re
 from zf_cht_cell_counter.preproc.gen_labels import gen_all_labelme
 
-COMMON_DERIVED_SUFFIXES = (
-    "_mask.png",
-    "_norm.npy",
-    "_seg.npy",
-    "_inst.npy",
-    "_probs.npy",
-    "_full.npy",
-    "_full.png",
-    "_cellseg.png",
-    "_overlap.png",
-    "_flows.tif",
-    "_flows.tiff",
-    "_flows.png",
-    "_weight.npy",
-)
-
-BLOCKED_IMAGE_SUFFIXES = (
-    "_flows.tif",
-    "_flows.tiff",
-    "_flows.png",
-    "_cellseg.png",
-    "_overlap.png",
-    "_full.png",
-    "_probs.npy",
-    "_inst.npy",
-    "_seg.npy",
-    "_norm.npy",
-    "_full.npy",
-    "_mask.png",
-    "_mask.npy",
-    "_weight.npy",
+from zf_cht_cell_counter.utils.input_rules import (
+    COMMON_DERIVED_SUFFIXES, BLOCKED_IMAGE_SUFFIXES, IMAGE_EXTS, MODEL_INPUT_EXTS,
+    is_blocked_model_input_name,
 )
 
 def normalize_to_root_name(name: str) -> str:
@@ -46,10 +18,6 @@ def normalize_to_root_name(name: str) -> str:
             return s[: -len(suff)]
     return Path(s).stem
 
-def is_blocked_model_input_name(filename: str) -> bool:
-    """True when a file should never be treated as a model input image."""
-    return str(filename).lower().endswith(BLOCKED_IMAGE_SUFFIXES)
-  
 def comp_true_false(x):
     if x is None or (isinstance(x, float) and isnan(x)): return None
     if isinstance(x, bool): return x
@@ -58,10 +26,6 @@ def comp_true_false(x):
     if s in {'1','true','yes','y','t','on'}: return True
     if s in {'0','false','no','n','f','off'}: return False
     return None
-
-## well suipported by PIL
-IMAGE_EXTS = (".png", ".tif", ".tiff", ".jpeg", ".jpg", ".nd2")
-MODEL_INPUT_EXTS = IMAGE_EXTS + (".npy",)
 
 EXT_PRIORITY = {
     ".nd2": 0,
@@ -268,23 +232,4 @@ def copy_new_dir(old_dir, new_dir, needed_exts = None, tf_dict = None):
         _link_or_copy(file_path, new_dir / file_path.name)
     ## now generate _mask.png images from .json for CHT annotations
     gen_all_labelme(str(new_dir))    
-
-def get_model_path(model_pth, model_root, hf_id: str, hf_repo: str):
-    ## for loading models 
-    from huggingface_hub import hf_hub_download
-
-      ## default for 'none' arg in finetune_unet
-    if model_pth is None:
-        return None
-    
-    ## defaulting to our locally stored state dicts
-    ## MAY CHANGE THIS LATER TO CACHE AT CERTAIN PLACE IN USER'S COMPUTER
-    ## https://cellpose.readthedocs.io/en/latest/installation.html#:~:text=main%20github%20readme.-,Built%2Din%20model%20directory,cellpose/models/%20.
-    root = Path(model_root).expanduser()
-    cand = root / str(model_pth)
-    if cand.exists():
-        ph = cand
-    else:
-        ph = hf_hub_download(repo_id=f"{hf_id}/{hf_repo}", filename=str(model_pth))
-    return ph
 

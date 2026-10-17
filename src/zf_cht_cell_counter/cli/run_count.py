@@ -461,9 +461,6 @@ def cli(args: argparse.Namespace) -> int:
             )
         return 0
       
-    ## root directory where models are kept locally in lab
-    model_root = Path('/workspace/ai_imaging_models/models')
-
     date_mm_dd_yyyy = datetime.now().strftime("%m_%d_%Y")
 
     cfg = load_pipeline_cfg(args)

@@ -63,7 +63,7 @@ def build_parser():
     parser.add_argument('--img_dir', metavar='image_directory', type=str, default=".",
                         help='Image directory: All images in this directory will be evaluated')
     parser.add_argument('--inf_dir', metavar='inference_directory', type=str, default=(Path.cwd() / "inference"),
-                        help='''Inference directory: All images will be coppied to here that have HSPC(_seg.npy) and CHT(_mask.png/_mask.npy) annotations
+                        help='''Working/output directory: images with matching HSPC (_seg.npy) and CHT (.json) annotations are copied here; CHT masks are generated from the JSON
                                 - cell counts will be found at this directory''')
     parser.add_argument('--patch_output_mode', type=str, choices=["png", "npy"], default="png",
                         help='Patch output format used during CHT->HSPC preprocessing.')
@@ -93,9 +93,7 @@ def build_parser():
                               'Use 1 for serial execution, an integer for CPU worker-pool execution, '
                               'or auto to use a small CPU pool while keeping explicit GPU mode serial.'))                        
     parser.add_argument('--model_dir', metavar='model_directory', type=str, default=Path.cwd() / "models",
-                        help='''Model directory: Where state-path of fine-tuned model will be saved alongside the associated .json for each model
-                                - If you are looking to reuse this model, the paths of these models will need to reflect this .json
-                                - Please use a model directory where models can stay permenantly if planning to reuse''')
+                        help='Local model directory to create. Current training saves checkpoints and model JSON under inf_dir; follow the emitted paths.')
     parser.add_argument('--cht_starting_model', metavar='cht_image_type', type=str, default="keyence",  # nargs='+',
                         help="""Currently supported CHT foundational models by training images:
                                 "keyence": Runx-mCherry images (640x480) from Blaser lab microscope
@@ -119,7 +117,7 @@ def build_parser():
                                 - full: outputs predicted CHT, and directory with HSPCs imgs, and csv of HSPC counts
                                 """)   
     parser.add_argument('--cht_lr', metavar='cht_learning_rate', type=float, default=1e-4,
-                        help='how quickly CHT model learns during retraining -- default 5e-5')
+                        help='Learning rate passed to CHT training (default: 1e-4).')
     parser.add_argument('--hspc_lr', metavar='hspc_learning_rate', type=float, default=5e-5,
                         help='how quickly HSPC model learns during retraining -- default 5e-5')
     parser.add_argument('--cht_number_non_improve', metavar='cht_non_improving_epochs_allowed', type=int, default=10,
@@ -146,7 +144,7 @@ def build_parser():
               normalize_original: H/V flips + normalize
               original: H/V flips
               flip_rotate: H/V flips + ±45° rot + blur
-              original_hspcs: 50% vflip
+              original_hspcs: 50 percent vflip
             (Color, brightness, and intensity jitter always on)
         """)
     )
@@ -158,7 +156,7 @@ def build_parser():
               normalize_original: H/V flips + normalize
               original: H/V flips
               flip_rotate: H/V flips + ±45° rot + blur
-              original_hspcs: 50% vflip
+              original_hspcs: 50 percent vflip
             (Color, brightness, and intensity jitter always on)
         """)
     )

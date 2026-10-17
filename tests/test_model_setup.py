@@ -21,7 +21,6 @@ class ModelFileResolutionTests(unittest.TestCase):
         with patch.dict(sys.modules, {"huggingface_hub": fake_hub}):
             result = get_cached_file(
                 "models/keyence/model.json",
-                model_root=None,
                 hf_id="owner",
                 hf_repo="repo",
                 revision="abc123",
@@ -42,12 +41,9 @@ class ModelFileResolutionTests(unittest.TestCase):
             return "/tmp/hf-cache/snapshots/abc/models/keyence/model.json"
 
         fake_hub = types.SimpleNamespace(hf_hub_download=fake_download)
-        with tempfile.TemporaryDirectory() as model_root, patch.dict(
-            sys.modules, {"huggingface_hub": fake_hub}
-        ):
+        with patch.dict(sys.modules, {"huggingface_hub": fake_hub}):
             result = get_cached_file(
                 "models/keyence/model.json",
-                model_root=model_root,
                 hf_id="owner",
                 hf_repo="repo",
                 revision="abc123",
@@ -89,7 +85,6 @@ class ModelFileResolutionTests(unittest.TestCase):
                 model_path=model_json,
                 kind="cht",
                 name="cht_model",
-                model_root=root / "mirror",
                 hf_id="owner",
                 hf_repo="repo",
             )
@@ -97,6 +92,130 @@ class ModelFileResolutionTests(unittest.TestCase):
         self.assertEqual(meta.checkpoint_path, checkpoint.resolve())
         self.assertEqual(meta.architecture, "Unet")
         self.assertEqual(meta.rgb_to_grey, "pick_red")
+
+    def test_hub_filename_cannot_be_shadowed_by_local_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            local = Path(tmp) / "model.json"
+            local.write_text("local file must not replace a pretrained model")
+            fake_hub = types.SimpleNamespace(
+                hf_hub_download=lambda **kw: "/cache/snapshots/sha/model.json"
+            )
+            with patch.dict(sys.modules, {"huggingface_hub": fake_hub}):
+                with self.assertRaisesRegex(ValueError, "repository-relative"):
+                    get_cached_file(local, hf_id="owner", hf_repo="repo")
+                result = get_cached_file(
+                    local, hf_id="owner", hf_repo="repo", allow_local=True
+                )
+                self.assertEqual(result, local)
+            with self.assertRaises(FileNotFoundError):
+                get_cached_file(
+                    Path(tmp) / "missing.pth",
+                    hf_id="owner",
+                    hf_repo="repo",
+                    allow_local=True,
+                )
+
+    def test_pipeline_families_use_same_hub_revision_for_json_and_checkpoint(self):
+        from argparse import Namespace
+        from zf_cht_cell_counter.config import model_setup
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+
+            def download(**kwargs):
+                calls.append(kwargs)
+                path = Path(tmp) / "snapshots" / "cache" / "snapshots" / kwargs["revision"] / kwargs["filename"]
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if path.suffix == ".json":
+                    if path.name == "geometry.json":
+                        value = {
+                            "patch_height": 16,
+                            "cht_final_dim": 32,
+                            "cutoff": 640 if "keyence" in str(path) else 2048,
+                        }
+                    else:
+                        value = {
+                            "best_model_path": "/obsolete/lab/checkpoint.pth",
+                            "architecture": "Unet",
+                            "aug_type": "original",
+                            "rgb_to_grey": "pick_red",
+                            "train_dim": 32,
+                            "best_threshold": 0.5,
+                            "med_cell_area": 10,
+                            "ninety_five_perc_area": 20,
+                            "patch_height": 16,
+                        }
+                    path.write_text(json.dumps(value))
+                else:
+                    path.touch()
+                return str(path)
+
+            fake_hub = types.SimpleNamespace(hf_hub_download=download)
+            with (
+                patch.dict(sys.modules, {"huggingface_hub": fake_hub}),
+                patch.object(model_setup, "HF_REVISION_DEFAULT", "selectedsha"),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                for family in ("keyence", "chem_screen", "combined"):
+                    cfg = model_setup.load_pipeline_cfg(Namespace(img_type=family))
+                    self.assertTrue(cfg.cht.checkpoint_path.is_file())
+                    self.assertTrue(cfg.hspc.checkpoint_path.is_file())
+                # Training starting-model selection uses the same Hub flow.
+                cfg = model_setup.load_pipeline_cfg(
+                    Namespace(
+                        cht_starting_model="keyence", hspc_starting_model="keyence"
+                    )
+                )
+                self.assertTrue(cfg.cht.checkpoint_path.is_file())
+            self.assertTrue(all(c["revision"] == "selectedsha" for c in calls))
+            self.assertTrue(
+                all(c["repo_id"] == "x-vesco/zf_cell_counter" for c in calls)
+            )
+            self.assertTrue(
+                any(c["filename"] == "models/keyence/cht/checkpoint.pth" for c in calls)
+            )
+
+    def test_self_trained_bundle_in_snapshots_folder_remains_local(self):
+        from argparse import Namespace
+        from zf_cht_cell_counter.config.model_setup import load_pipeline_cfg
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "snapshots" / "training-run"
+            root.mkdir(parents=True)
+            (root / "local.pth").touch()
+            model = {
+                "model_path": "local.pth",
+                "architecture": "Unet",
+                "aug_type": "original",
+                "rgb_to_grey": "rgb",
+                "train_dim": 32,
+                "best_threshold": 0.5,
+            }
+            bundle = root / "bundle.json"
+            bundle.write_text(
+                json.dumps(
+                    {
+                        "cht_final_dim": 32,
+                        "patch_height": 16,
+                        "cutoff": 640,
+                        "cht_model": model,
+                        "hspc_model": model,
+                    }
+                )
+            )
+            with (
+                patch.dict(sys.modules, {"huggingface_hub": types.SimpleNamespace()}),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                cfg = load_pipeline_cfg(
+                    Namespace(img_type="self_trained", json_path=str(bundle))
+                )
+            self.assertEqual(cfg.cht.checkpoint_path, root / "local.pth")
+            self.assertEqual(cfg.hspc.checkpoint_path, root / "local.pth")
 
 
 if __name__ == "__main__":

@@ -57,6 +57,8 @@ nd2 = ["nd2>=0.10,<0.11"]
 Repository = "https://github.com/x-vesco/zf_cht_cell_counter.git"
 
 [project.scripts]
+zf_package_data = "zf_cht_cell_counter.data.package:main"
+zf_download_data = "zf_cht_cell_counter.data.download:main"
 run_count = "zf_cht_cell_counter.cli.run_count:main"
 train_count = "zf_cht_cell_counter.cli.train_count:main"
 gen_config = "zf_cht_cell_counter.cli.gen_config:main"
