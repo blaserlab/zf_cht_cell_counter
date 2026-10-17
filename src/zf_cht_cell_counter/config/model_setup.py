@@ -26,7 +26,7 @@ COMBINED_GLOBAL_DEFAULT = {
 
 HF_ID_DEFAULT = os.getenv("ZF_CHT_HF_OWNER", "x-vesco")
 HF_REPO_DEFAULT = os.getenv("ZF_CHT_HF_REPO", "zf_cell_counter")
-HF_REVISION_DEFAULT = os.getenv("ZF_CHT_HF_REVISION") or None
+HF_REVISION_DEFAULT = "7342210a59633f2942931a05416d2b1f4f2272c1"
 _MODEL_ROOT_ENV = os.getenv("ZF_CHT_MODEL_ROOT")
 MODEL_ROOT_DEFAULT: Optional[Path] = (
     Path(_MODEL_ROOT_ENV).expanduser() if _MODEL_ROOT_ENV else None

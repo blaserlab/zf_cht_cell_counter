@@ -1,16 +1,11 @@
 # Pretrained model repository contract
 
-Pretrained artifacts live in the Hugging Face model repository
-`x-vesco/zf_cell_counter`. Upload them before release-candidate testing; this
-package intentionally does not bundle checkpoints in its wheel or source
-distribution.
-
 Normal users do not create a `models/` directory in the source checkout. The
 paths below are paths inside the Hugging Face repository, and
 `huggingface_hub` downloads them to its standard per-device cache. This cache is
 external to the installed package and is reused automatically.
 
-## Required layout
+## Huggingface layout
 
 ```text
 models/
@@ -63,31 +58,3 @@ paths in new metadata even though the loader has a legacy basename fallback.
 `geometry.json` supplies `cht_final_dim`, `cutoff`, and `patch_height` values
 used to route and patch images. Values must be copied from the corresponding
 training configuration, not reconstructed from documentation.
-
-## Release procedure
-
-1. Upload the JSON, geometry, and `_ckpt.pth` files to a private staging branch
-   or draft repository using the layout above.
-2. Run clean CPU and, where supported, CUDA inference against a representative
-   example.
-3. Check that every state dictionary strictly matches the architecture and
-   preprocessing recorded in its JSON.
-4. Add a model card with provenance, training/validation populations, intended
-   use, limitations, code/model licenses, and example commands.
-5. Make the repository public and record the tested commit SHA.
-6. Set that SHA as `ZF_CHT_HF_REVISION` in release verification and document it
-   with the software release. A tag is useful for people; the commit SHA is the
-   immutable identity.
-
-Never upload patient/private data, training logs containing private paths, API
-tokens, optimizer states not needed for inference, or unrelated experiment
-outputs.
-
-## Optional local lab mirror
-
-Labs may keep the same relative tree on an untracked local or shared filesystem
-and set `ZF_CHT_MODEL_ROOT` to its root. Resolution order is: an explicit
-existing path, the optional local mirror, then Hugging Face Hub. A checkout-local
-`local_models/` directory is ignored by Git, but an absolute shared path is
-preferable for multi-user systems. The mirror is an optimization/fallback; the
-public Hugging Face revision remains the reproducible model identity.

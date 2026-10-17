@@ -1,9 +1,5 @@
 # Annotation and fine-tuning roadmap
 
-This document separates the annotation format the code currently consumes from
-the workflow that should be offered to external users. The current training
-command is a research interface, not yet a production annotation application.
-
 ## What must be annotated
 
 The full pipeline learns two different targets:

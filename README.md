@@ -4,11 +4,6 @@
 caudal hematopoietic tissue (CHT) and counting fluorescent hematopoietic stem
 and progenitor cells (HSPCs) in zebrafish images.
 
-> **Release status:** the Python package is being prepared for its first public
-> research release. The pretrained files and example-data archive described
-> below must be published and pinned before this README is used as a release
-> quickstart. No unpublished URL or expected result is presented as working.
-
 ## Installation
 
 Python 3.10 or newer is required. In a clean virtual environment, install a
@@ -21,8 +16,7 @@ python -m pip install zf_cht_cell_counter-1.0.0-py3-none-any.whl
 The inference dependencies include PyTorch and torchvision. PyTorch wheels are
 platform-specific; follow the [PyTorch installation selector](https://pytorch.org/get-started/locally/)
 first if a particular CUDA build is required. Inference automatically uses CUDA
-when it is available and otherwise uses the CPU. CPU inference is expected to
-be slower and must be verified with the public example before release.
+when it is available and otherwise uses the CPU, which is expected to be slower.
 
 ND2 input is optional:
 
@@ -42,20 +36,6 @@ environment includes NumPy 2.2.6, pandas 2.3.2, Pillow 11.3.0,
 scikit-image 0.25.2, SciPy 1.15.3, PyTorch 2.11.0+cu128, torchvision
 0.26.0+cu128, and CUDA toolkit 12.8.1. The Python version and a clean CPU
 installation still need to be recorded before release.
-
-## Pretrained models
-
-The tool obtains ordinary PyTorch state dictionaries and their JSON metadata
-from `x-vesco/zf_cell_counter` on Hugging Face Hub. Transformers is not used.
-Each JSON must be stored beside its corresponding `_ckpt.pth`; a legacy
-absolute checkpoint path in a JSON is reduced to the checkpoint filename and
-resolved in that same Hub directory.
-
-The intended repository layout is documented in
-[`docs/model_repository.md`](docs/model_repository.md). Upload the model files
-before release-candidate testing, then set `ZF_CHT_HF_REVISION` to the tested
-immutable Hugging Face commit SHA. Do not publish a release against an unpinned
-moving branch.
 
 Configuration environment variables:
 
@@ -179,23 +159,12 @@ training interface should be advertised as a supported end-user workflow.
 
 ## Troubleshooting
 
-- **Hub 404:** confirm that all paths in `docs/model_repository.md` have been
-  uploaded and that `ZF_CHT_HF_REVISION` names the commit containing them.
-- **Offline error:** first populate the exact revision online, then retry with
-  the same cache and `HF_HUB_OFFLINE=1`.
 - **CUDA out of memory:** start with `--batch_size 1`. CPU fallback is automatic
   when CUDA is unavailable.
 - **Wrong ND2 colors:** check channel acquisition order and `--nd2_rgb_index`.
 - **No input images:** ensure names do not use reserved derived suffixes such as
   `_mask`, `_seg`, `_probs`, or `_weight`.
 
-## License and citation
+##  Citation
 
-The source code is provided under the MIT License; see [`LICENSE`](LICENSE).
-Pretrained weights and example data must each declare their own redistribution
-license in their respective public archives before release.
-
-Citation metadata will be added when the software/archive DOI and manuscript
-details exist. Until then, cite the repository URL and the exact software
-version/commit, model repository commit, and example archive version. Manuscript
-consistency has not yet been verified because no manuscript is included here.
+Please cite this repository until this page is updated w/ any citation information.
