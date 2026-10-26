@@ -1,6 +1,46 @@
 {
-  "keyence": {"train": [], "test": [], "validation": []},
-  "chem_screen": {"train": [], "test": [], "validation": []},
-  "chem_screen_large_files": {"train": [], "test": [], "validation": []},
-  "uw_images": {"train": [], "test": [], "validation": []}
+  "keyence": {
+    "train": [
+      "/home/OSUMC.EDU/vesc06/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images/shared_splits/keyence/all_img_split/train"
+    ],
+    "test": [
+      "/home/OSUMC.EDU/vesc06/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images/shared_splits/keyence/all_img_split/test"
+    ],
+    "validation": [
+      "/home/OSUMC.EDU/vesc06/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images/shared_splits/keyence/all_img_split/validation"
+    ]
+  },
+  "chem_screen": {
+    "train": [
+      "/home/OSUMC.EDU/vesc06/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images/shared_splits/chem_screen/full_img_split/train"
+    ],
+    "test": [
+      "/home/OSUMC.EDU/vesc06/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images/shared_splits/chem_screen/full_img_split/test"
+    ],
+    "validation": [
+      "/home/OSUMC.EDU/vesc06/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images/shared_splits/chem_screen/full_img_split/validation"
+    ]
+  },
+  "chem_screen_large_files": {
+    "train": [
+      "/home/OSUMC.EDU/vesc06/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images/shared_splits/chem_screen/large_img_split/train"
+    ],
+    "test": [
+      "/home/OSUMC.EDU/vesc06/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images/shared_splits/chem_screen/large_img_split/test"
+    ],
+    "validation": [
+      "/home/OSUMC.EDU/vesc06/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images/shared_splits/chem_screen/large_img_split/validation"
+    ]
+  },
+  "uw_images": {
+    "train": [
+      "/home/OSUMC.EDU/vesc06/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images/shared_splits/uw_images_alt/all_img_split/train"
+    ],
+    "test": [
+      "/home/OSUMC.EDU/vesc06/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images/shared_splits/uw_images_alt/all_img_split/test"
+    ],
+    "validation": [
+      "/home/OSUMC.EDU/vesc06/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images/shared_splits/uw_images_alt/all_img_split/validation"
+    ]
+  }
 }
