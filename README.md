@@ -29,18 +29,49 @@ then the downloader explains that the record/files are unavailable.
 
 ```bash
 zf_download_data examples --destination ./data
-run_count --img_dir ./data/examples/keyence/validation \
+run_count --img_dir ./data/zf_cht_cell_counter_dataset/keyence/example \
   --img_type keyence --mode full --inf_dir ./results/keyence --batch_size 1
 ```
 
 The downloader displays the size and asks before downloading. For automation,
-add `--yes`. Example archives copy up to two completely annotated images from
-each existing split; they do not define new scientific splits.
+add `--yes`. One examples ZIP copies two complete triplets per source group,
+preferentially from validation, then test, then train. It does not define new splits.
+
+```bash
+zf_download_data all --destination ./data
+```
+
+Both modes extract beneath `data/zf_cht_cell_counter_dataset/`: groups are
+`keyence`, `chem_screen`, `chem_screen/large_imgs`, and `uw_images`. Examples
+use `<group>/example/`; all-data uses `<group>/{train,test,validation}/` and
+does not download examples. See [exact paths and cache behavior](docs/datasets.md).
 
 Full counting writes CHT masks, HSPC patches/probabilities, stitched visualizations,
 and a dated `*_cellcounts_*.csv` under `--inf_dir`. Pretrained model metadata and
 checkpoints are fetched from Hugging Face and reused through its normal cache.
 Real example counts and expected-output tolerances still need maintainer verification.
+
+## Maintainer packaging
+
+```bash
+cp docs/dataset_sources.template.json dataset_sources.json
+# Edit paths only if needed.
+zf_package_data
+```
+
+Inspect `zenodo-upload/packaging-report.json`, the generated ZIP list, and total
+size. Upload all ZIPs and `dataset-manifest.json`; normally do not upload the
+report because it may contain private paths. Publish the Zenodo record, set the
+final version-specific DOI in `DATASET_DOI` in
+`src/zf_cht_cell_counter/data/config.py`, and test both download modes from a
+clean directory. See [packaging and quota limits](docs/dataset_packaging.md).
+
+Packaging copies only complete triplets; incomplete triplets are skipped and
+reported. Packaging does not validate annotation contents. Models are obtained
+separately through Hugging Face's standard cache. Dataset installation and model
+installation are independent; package installation does not automatically download
+either datasets or model checkpoints. The current `config/model_setup.py` paths
+and revision are the authoritative model release configuration.
 
 ## Guides
 

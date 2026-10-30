@@ -1,422 +1,262 @@
+"""Transport tests: arbitrary bytes deliberately are not valid scientific annotations."""
 import contextlib
 import hashlib
 import io
 import json
+import subprocess
 import tempfile
-import threading
 import unittest
 import zipfile
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from zf_cht_cell_counter.data.config import (
-    DATASETS,
-    SPLITS,
-    MANIFEST_FILENAME,
-)
-from zf_cht_cell_counter.data.package import inventory, package, sha256
-from zf_cht_cell_counter.data.download import (
-    download_file,
-    extract_archive,
-    fetch,
-    published_files,
-    validate_manifest,
-)
+from zf_cht_cell_counter.data import package as packaging, download
 from zf_cht_cell_counter.utils.input_rules import BLOCKED_IMAGE_SUFFIXES
 
 
-class DataTests(unittest.TestCase):
+def triplet(root, name, payload=b'image'):
+    root.mkdir(parents=True, exist_ok=True)
+    image = root / name
+    image.write_bytes(payload)
+    image.with_suffix('.json').write_bytes(b'not JSON and never parsed')
+    image.with_name(image.stem + '_seg.npy').write_bytes(b'not NPY and never loaded')
+    return image
+
+
+def fixture(root):
+    sources = {}
+    for group in packaging.GROUPS:
+        sources[group] = {}
+        for split in ('train', 'test', 'validation'):
+            folder = root / group / split
+            sources[group][split] = [str(folder.relative_to(root))]
+            for name in ('b.TIF', 'a.png'):
+                triplet(folder, name, f'{group}/{split}/{name}'.encode())
+    return sources
+
+
+class PackagingTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.sources = {
-            d: {s: [str(self.root / d / s)] for s in SPLITS} for d in DATASETS
-        }
-        self.sources["chem_screen_large_files"] = {s: [] for s in SPLITS}
-        for d in DATASETS:
-            for s in SPLITS:
-                folder = Path(self.sources[d][s][0])
-                folder.mkdir(parents=True)
-                for index in range(3):
-                    self.sample(folder, f"sample{index}")
+        self.sources = fixture(self.root)
 
-    def sample(self, folder, stem):
-        # Packaging copies bytes without loading potentially pickled annotations.
-        (folder / f"{stem}.png").write_bytes(b"original image " + stem.encode())
-        (folder / f"{stem}.json").write_text(
-            '{"shapes": [{"label": "tail", "points": [[0,0],[2,0],[0,2]]}]}'
-        )
-        (folder / f"{stem}_seg.npy").write_bytes(b"annotation fixture")
+    def package(self, **kwargs):
+        output = self.root / 'upload'
+        with contextlib.redirect_stdout(io.StringIO()):
+            report = packaging.package(self.sources, output, base=self.root, **kwargs)
+        return output, report
 
-    def release(self, target=2048):
-        out = self.root / "release"
-        package(self.sources, out, target_bytes=target)
-        return out, json.loads((out / MANIFEST_FILENAME).read_text())
+    def test_mapping_triplet_bytes_and_manifest(self):
+        output, report = self.package()
+        self.assertEqual(report['complete_triplets'], 24)
+        manifest = json.loads((output / 'dataset-manifest.json').read_text())
+        self.assertNotIn(str(self.root), json.dumps(manifest))
+        self.assertEqual(manifest['doi'], '10.5281/zenodo.23440804')
+        self.assertEqual(report['zip_count'], 2)
+        self.assertEqual(report['upload_file_count'], 3)
+        with zipfile.ZipFile(output / 'zf-cell-counter-data-001.zip') as archive:
+            self.assertEqual(len(archive.namelist()), 72)
+            for group, dataset in packaging.GROUPS.items():
+                for split in packaging.SPLITS:
+                    folder = self.root / group / split
+                    for file in folder.iterdir():
+                        member = f'{packaging.ROOT}/{dataset}/{split}/{file.name}'
+                        self.assertEqual(archive.read(member), file.read_bytes())
+        for entry in manifest['archives']:
+            self.assertEqual(entry['bytes'], (output / entry['filename']).stat().st_size)
+            self.assertEqual(entry['sha256'], packaging.sha256(output / entry['filename']))
 
-    def test_shared_exclusions_and_pairing(self):
-        folder = Path(self.sources["keyence"]["train"][0])
+    def test_extensions_block_list_and_incomplete_orphans(self):
+        folder = self.root / 'keyence/train'
+        for extension in ('.PNG', '.tIf', '.TIFF', '.Nd2'):
+            triplet(folder, 'extra' + extension.lower()[1:] + extension)
         for suffix in BLOCKED_IMAGE_SUFFIXES:
-            (folder / ("derived" + suffix)).write_bytes(b"excluded")
-        (folder / "notes.txt").write_text("unrelated")
-        (folder / "orphan.json").write_text("{}")
-        (folder / "orphan_seg.npy").write_bytes(b"no image")
-        (folder / "missing.tiff").write_bytes(b"image without annotations")
-        samples, report = inventory(self.sources)
-        selected = samples["keyence"]["train"]
-        self.assertEqual(len(selected), 4)
-        self.assertEqual(len(selected[1]["files"]), 3)
-        self.assertTrue(
-            any("missing.json" in x["missing"] for x in report["missing_annotations"])
-        )
-        self.assertTrue(
-            any("orphan_seg.npy" in x for x in report["orphan_annotations"])
-        )
-        self.assertFalse(report["errors"])
+            if Path(suffix).suffix.lower() in packaging.IMAGE_EXTENSIONS:
+                triplet(folder, 'blocked' + suffix)
+        triplet(folder, 'unsupported.jpg')
+        (folder / 'incomplete.tif').write_bytes(b'x')
+        (folder / 'incomplete.json').write_bytes(b'x')
+        (folder / 'orphan.json').write_bytes(b'x')
+        (folder / 'orphan_seg.npy').write_bytes(b'x')
+        samples, report, _ = packaging.inventory(self.sources, self.root)
+        self.assertIs(packaging.BLOCKED_IMAGE_SUFFIXES, BLOCKED_IMAGE_SUFFIXES)
+        self.assertEqual(len(samples), 28)
+        self.assertEqual(report['incomplete'], [{'image': str(folder/'incomplete.tif'), 'missing': ['incomplete_seg.npy']}])
+        self.assertIn(str(folder/'orphan.json'), report['orphans'])
+        self.assertIn(str(folder/'orphan_seg.npy'), report['orphans'])
+        self.assertFalse(any('blocked' in s['relative'] for s in samples))
 
-    def test_ambiguous_images_annotations_and_destination_conflicts(self):
-        folder = Path(self.sources["keyence"]["train"][0])
-        (folder / "sample0.tif").write_bytes(b"ambiguous")
-        _, report = inventory(self.sources)
-        self.assertTrue(any("Ambiguous image" in x for x in report["errors"]))
-        (folder / "sample0.tif").unlink()
-        (folder / "sample0.JSON").write_text("{}")
-        _, report = inventory(self.sources)
-        self.assertTrue(any("annotation" in x for x in report["errors"]))
-        large = self.root / "large_files" / "train"
-        large.mkdir(parents=True)
-        self.sample(large, "sample0")
-        self.sources["chem_screen_large_files"]["train"] = [str(large)]
-        with self.assertRaisesRegex(ValueError, "Packaging blocked"):
-            self.release()
-        self.assertFalse(list((self.root / "release").glob("*.zip")))
+    def test_examples_deterministic_validation_first_and_short(self):
+        samples, report, _ = packaging.inventory(self.sources, self.root)
+        chosen = packaging.select_examples(list(reversed(samples)), report)
+        self.assertEqual(len(chosen), 8)
+        for group in packaging.GROUPS:
+            subset = [s for s in chosen if s['group'] == group]
+            self.assertEqual([(s['split'], s['relative']) for s in subset], [('validation','a.png'), ('validation','b.TIF')])
+        remaining = [s for s in samples if s['group'] != 'keyence' or s['split'] == 'test' and s['relative'] == 'a.png']
+        chosen = packaging.select_examples(remaining, report)
+        self.assertEqual(len(chosen), 7)
+        self.assertTrue(report['short_examples'])
 
-    def test_layout_manifest_sharding_examples_and_source_preservation(self):
-        large = self.root / "large_files" / "train"
-        large.mkdir(parents=True)
-        self.sample(large, "large_sample")
-        self.sources["chem_screen_large_files"]["train"] = [str(large)]
-        before = {p: sha256(p) for p in self.root.rglob("*") if p.is_file()}
-        out, manifest = self.release(target=1)
-        entries = validate_manifest(manifest)
-        report = json.loads((out / "packaging-report.json").read_text())
-        self.assertIn(
-            {"group": "chem_screen_large_files", "dataset": "chem_screen",
-             "split": "train", "path": str(large)}, report["source_folders"]
-        )
-        self.assertEqual(
-            len([e for e in entries if e["classification"] == "example"]), 3
-        )
-        for entry in entries:
-            self.assertEqual((out / entry["filename"]).stat().st_size, entry["bytes"])
-            self.assertEqual(sha256(out / entry["filename"]), entry["sha256"])
-            with zipfile.ZipFile(out / entry["filename"]) as archive:
-                self.assertEqual(
-                    set(archive.namelist()), {m["path"] for m in entry["members"]}
-                )
-                if entry["classification"] == "example":
-                    self.assertEqual(len(archive.namelist()), 18)
-                else:
-                    self.assertEqual(
-                        len(archive.namelist()), 3
-                    )  # A whole sample per shard.
-        names = [m["path"] for e in entries for m in e["members"]]
-        self.assertIn("images/chem_screen/train/large_sample.png", names)
-        self.assertFalse(any("/large_files/" in n for n in names))
-        self.assertTrue(all(sha256(p) == h for p, h in before.items()))
-        second = self.root / "release2"
-        package(self.sources, second, target_bytes=1)
-        again = json.loads((second / MANIFEST_FILENAME).read_text())
-        self.assertEqual(
-            [e["members"] for e in entries], [e["members"] for e in again["archives"]]
-        )
+    def test_example_fallback_collision_keeps_both(self):
+        samples, report, _ = packaging.inventory(self.sources, self.root)
+        samples = [s for s in samples if s['relative'] == 'a.png']
+        examples = packaging.select_examples(samples, report)
+        entry = packaging.write_archive(self.root, 'examples.zip', 'examples', examples)
+        self.assertEqual(entry['member_count'], 24)
+        with zipfile.ZipFile(self.root/'examples.zip') as archive:
+            self.assertIn(f'{packaging.ROOT}/keyence/example/test/a.png', archive.namelist())
+            self.assertIn(f'{packaging.ROOT}/keyence/example/validation/a.png', archive.namelist())
 
-    def test_missing_split_and_short_examples_are_reported(self):
-        self.sources["uw_images"]["validation"] = []
-        folder = Path(self.sources["keyence"]["test"][0])
-        for p in folder.glob("sample[12]*"):
-            p.unlink()
-        _, report = inventory(self.sources)
-        self.assertIn(
-            "uw_images/validation: 0/2 complete examples available",
-            report["short_examples"],
-        )
-        self.assertIn(
-            "keyence/test: 1/2 complete examples available", report["short_examples"]
-        )
-        self.assertFalse(report["errors"])
+    def test_parts_soft_target_and_oversized_triplet(self):
+        output, report = self.package(target_bytes=1)
+        self.assertEqual(len(report['oversized_triplets']), 24)
+        parts = [e for e in report['archives'] if e['classification'] == 'data']
+        self.assertEqual(len(parts), 24)
+        for entry in parts:
+            with zipfile.ZipFile(output/entry['filename']) as archive:
+                self.assertEqual(len(archive.namelist()), 3)
+        # Exact sum of two triplets permits two, but not three, per part.
+        samples, _, _ = packaging.inventory(self.sources, self.root)
+        target = sum(p.stat().st_size for s in samples[:2] for p in s['files'])
+        other = self.root/'other'
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = packaging.package(self.sources, other, target, base=self.root)
+        with zipfile.ZipFile(other/result['archives'][0]['filename']) as archive:
+            self.assertEqual(len(archive.namelist()), 6)
 
-    def test_extract_idempotent_and_conflict_preserved(self):
-        out, manifest = self.release()
-        entry = manifest["archives"][0]
-        archive = out / entry["filename"]
-        dest = self.root / "dest"
-        extract_archive(archive, entry, dest)
-        extract_archive(archive, entry, dest)
-        conflict = dest / entry["members"][0]["path"]
-        conflict.write_text("user data")
-        with self.assertRaisesRegex(ValueError, "Conflicting destination"):
-            extract_archive(archive, entry, dest)
-        self.assertEqual(conflict.read_text(), "user data")
+    def test_missing_directory_and_nonempty_output(self):
+        self.sources['keyence']['train'] = ['missing']
+        with self.assertRaisesRegex(ValueError, 'Missing source'):
+            self.package()
+        self.sources = fixture(self.root)
+        self.package()
+        with self.assertRaisesRegex(ValueError, 'empty'):
+            self.package()
 
-    def test_unsafe_zip_paths_links_and_wrong_contents(self):
-        dest = self.root / "dest"
-        dest.mkdir()
-        payload = b"x"
-        digest = hashlib.sha256(payload).hexdigest()
-        for name in (
-            "../escape",
-            "/absolute",
-            "images\\escape",
-            "images/keyence/train/ok.png",
-        ):
-            archive = self.root / "unsafe.zip"
-            with zipfile.ZipFile(archive, "w") as z:
-                info = zipfile.ZipInfo(name)
-                if name.endswith("ok.png"):
-                    info.external_attr = 0o120777 << 16
-                z.writestr(info, payload)
-            entry = {"members": [{"path": name, "bytes": 1, "sha256": digest}]}
+    def test_quota_and_file_limits(self):
+        entries = [{'bytes': 1} for _ in range(100)]
+        total, errors = packaging.check_limits(entries, 1, 50_000_000_000)
+        self.assertEqual(total, 101)
+        self.assertIn('100 upload files', ' '.join(errors))
+        entries = [{'bytes': 30_000_000_000}, {'bytes': 30_000_000_000}]
+        total, errors = packaging.check_limits(entries, 1, packaging.DEFAULT_QUOTA)
+        self.assertIn('Splitting into more ZIPs will not fix', ' '.join(errors))
+        self.assertFalse(packaging.check_limits(entries, 1, 100_000_000_000)[1])
+        with self.assertRaisesRegex(ValueError, 'individual ZIP'):
+            self.package(record_quota=1)
+        report = json.loads((self.root/'upload/packaging-report.json').read_text())
+        self.assertFalse(report['ready'])
+        self.assertFalse(report['fits_configured_quota'])
+        self.assertEqual(report['total_upload_bytes'], sum(e['bytes'] for e in report['archives']) + (self.root/'upload/dataset-manifest.json').stat().st_size)
+
+    def test_packaging_rejects_actual_upload_file_overflow(self):
+        folder = self.root/'keyence/train'
+        for index in range(76):
+            triplet(folder, f'additional-{index}.png')
+        with self.assertRaisesRegex(ValueError, '100 upload files'):
+            self.package(target_bytes=1)
+        report = json.loads((self.root/'upload/packaging-report.json').read_text())
+        self.assertEqual(report['upload_file_count'], 102)
+        self.assertFalse(report['within_file_limit'])
+        self.assertFalse(report['ready'])
+
+    def test_multiple_folders_and_nested_relative_paths(self):
+        folder = self.root/'extra'
+        triplet(folder/'nested', 'fish.nd2')
+        self.sources['keyence']['test'].append(str(folder))
+        output, _ = self.package()
+        with zipfile.ZipFile(output/'zf-cell-counter-data-001.zip') as archive:
+            self.assertIn(f'{packaging.ROOT}/keyence/test/nested/fish.nd2', archive.namelist())
+
+
+class DownloadTests(unittest.TestCase):
+    def test_safe_extraction_and_conflicts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root/'test.zip'
+            with zipfile.ZipFile(archive, 'w') as z:
+                z.writestr('../escaped', b'bad')
+            with self.assertRaisesRegex(ValueError, 'Unsafe'):
+                download.extract_archive(archive, root/'out')
+            self.assertFalse((root/'escaped').exists())
+            with zipfile.ZipFile(archive, 'w') as z:
+                z.writestr('nested/file', b'good')
+            download.extract_archive(archive, root/'out')
+            download.extract_archive(archive, root/'out')
+            target = root/'out/nested/file'
+            target.write_bytes(b'preserve')
+            with self.assertRaisesRegex(ValueError, 'overwrite'):
+                download.extract_archive(archive, root/'out')
+            self.assertEqual(target.read_bytes(), b'preserve')
+            target.unlink()
+            (root/'out/nested').rmdir()
+            (root/'out/nested').symlink_to(root, target_is_directory=True)
             with self.assertRaises(ValueError):
-                extract_archive(archive, entry, dest)
-        self.assertFalse((self.root / "escape").exists())
-        out, manifest = self.release()
-        entry = manifest["archives"][0]
-        (dest / "images").symlink_to(self.root, target_is_directory=True)
-        with self.assertRaisesRegex(ValueError, "Symlink"):
-            extract_archive(out / entry["filename"], entry, dest)
+                download.extract_archive(archive, root/'out')
 
-    def test_output_and_source_conflicts(self):
-        with self.assertRaisesRegex(ValueError, "non-overlapping"):
-            package(self.sources, Path(self.sources["keyence"]["train"][0]) / "output")
-        out, _ = self.release()
-        with self.assertRaisesRegex(ValueError, "empty output"):
-            package(self.sources, out)
+    def test_download_checks_size_hash_and_reuses_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)/'a.zip'
+            data = b'archive bytes'
+            digest = hashlib.sha256(data).hexdigest()
+            for size, checksum in ((1, digest), (len(data), '0'*64)):
+                with patch.object(download, 'open_url', return_value=io.BytesIO(data)):
+                    with self.assertRaisesRegex(ValueError, 'mismatch'):
+                        download.download_file('http://fixture', target, size, checksum)
+                self.assertFalse(target.exists())
+            with patch.object(download, 'open_url', return_value=io.BytesIO(data)):
+                download.download_file('http://fixture', target, len(data), digest)
+            with patch.object(download, 'open_url', side_effect=AssertionError('cache not reused')):
+                download.download_file('http://fixture', target, len(data), digest)
 
-    def test_original_extensions_invalid_json_and_annotation_exclusions(self):
-        folder = Path(self.sources["uw_images"]["train"][0])
-        for ext in (".tif", ".tiff", ".jpeg", ".jpg", ".nd2", ".npy"):
-            stem = "original" + ext[1:]
-            self.sample(folder, stem)
-            (folder / f"{stem}.png").rename(folder / f"{stem}{ext}")
-        (folder / "sample0.json").write_text('{"unrelated": true}')
-        samples, report = inventory(self.sources)
-        self.assertEqual(len(samples["uw_images"]["train"]), 9)
-        self.assertEqual(len(report["invalid_annotations"]), 1)
-        out, manifest = self.release()
-        names = [m["path"] for e in manifest["archives"] for m in e["members"]]
-        self.assertNotIn("images/uw_images/train/sample0.json", names)
-        self.assertIn("images/uw_images/train/sample0_seg.npy", names)
-        self.assertIn("images/uw_images/train/originalnd2.nd2", names)
+    def test_installed_cli_end_to_end_at_http_boundary(self):
+        """Both installed commands, fake record API, real streamed archive bytes."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sources = fixture(root)
+            (root/'keyence/train/missing.tif').write_bytes(b'incomplete')
+            before = {p: p.read_bytes() for p in root.rglob('*') if p.is_file()}
+            config = root/'sources.json'
+            config.write_text(json.dumps(sources))
+            result = subprocess.run(['zf_package_data', '--sources', str(config), '--output', str(root/'release'), '--zip-target-bytes', '160'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            release = root/'release'
+            manifest = json.loads((release/'dataset-manifest.json').read_text())
+            requested = []
+            record = {'files': [{'key': p.name, 'links': {'self': 'http://fixture/'+p.name}} for p in release.iterdir() if p.name != 'packaging-report.json']}
 
-    def test_extraction_rejects_symlink_ancestor_and_changed_member(self):
-        out, manifest = self.release()
-        entry = manifest["archives"][0]
-        real = self.root / "real"
-        real.mkdir()
-        link = self.root / "link"
-        link.symlink_to(real, target_is_directory=True)
-        with self.assertRaisesRegex(ValueError, "Symlink"):
-            extract_archive(out / entry["filename"], entry, link / "nested")
-        bad = self.root / "changed.zip"
-        with zipfile.ZipFile(bad, "w") as z:
-            for member in entry["members"]:
-                z.writestr(member["path"], b"x" * member["bytes"])
-        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
-            extract_archive(bad, entry, self.root / "dest")
-        self.assertFalse(list((self.root / "dest").rglob("*.png")))
+            def open_fixture(url):
+                requested.append(url.rsplit('/',1)[-1])
+                if '/api/records/' in url:
+                    return io.BytesIO(json.dumps(record).encode())
+                return (release/url.rsplit('/',1)[-1]).open('rb')
 
-    def test_cli_fetch_discovers_manifest_before_archives(self):
-        from zf_cht_cell_counter.data.download import main
-
-        out, _ = self.release()
-        with self.server(out) as (url, requests):
-            links = {p.name: f"{url}/{p.name}" for p in out.iterdir()}
-            with (
-                patch(
-                    "zf_cht_cell_counter.data.download.published_files",
-                    return_value=links,
-                ),
-                contextlib.redirect_stdout(io.StringIO()),
-            ):
-                self.assertEqual(
-                    main(
-                        [
-                            "examples",
-                            "--destination",
-                            str(self.root / "dest"),
-                            "--cache-dir",
-                            str(self.root / "cache"),
-                            "--yes",
-                        ]
-                    ),
-                    0,
-                )
-            self.assertEqual(requests[0][0], "/" + MANIFEST_FILENAME)
-            self.assertEqual(len(requests), 4)
-
-    def test_malformed_manifest_and_duplicate_destinations(self):
-        import copy
-
-        out, manifest = self.release()
-        with self.assertRaisesRegex(ValueError, "JSON object"):
-            validate_manifest([])
-        bad = copy.deepcopy(manifest)
-        bad["archives"][0]["members"].append(bad["archives"][0]["members"][0])
-        with self.assertRaisesRegex(ValueError, "Conflicting manifest"):
-            validate_manifest(bad)
-        for field, value in (
-            ("filename", None), ("splits", "train"), ("splits", [["train"]]),
-            ("splits", ["train", "train"]), ("sha256", 42),
-            ("members", [None]), ("members", [{"bytes": 1}]),
-            ("members", [{"bytes": 1, "sha256": "0" * 64}]),
-        ):
-            bad = copy.deepcopy(manifest)
-            bad["archives"][0][field] = value
-            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
-                validate_manifest(bad)
-        bad = copy.deepcopy(manifest)
-        del bad["archives"][0]["filename"]
-        with self.assertRaises(ValueError):
-            validate_manifest(bad)
-
-    @contextlib.contextmanager
-    def server(self, directory, range_support=True, truncate_first=False):
-        requests = []
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                requests.append((self.path, self.headers.get("Range")))
-                path = directory / self.path.lstrip("/")
-                if not path.is_file():
-                    self.send_error(404)
-                    return
-                payload = path.read_bytes()
-                start = 0
-                if range_support and self.headers.get("Range"):
-                    start = int(self.headers["Range"].split("=")[1].split("-")[0])
-                    self.send_response(206)
-                    self.send_header(
-                        "Content-Range",
-                        f"bytes {start}-{len(payload) - 1}/{len(payload)}",
-                    )
+            # Invoke the installed entry point with only HTTP I/O replaced. No
+            # manifest injection or bypass of selection/integrity/extraction.
+            from importlib.metadata import distribution
+            entry = next(e for e in distribution('zf_cht_cell_counter').entry_points if e.name == 'zf_download_data').load()
+            for mode, kind in [('examples','examples'), ('all','data')]:
+                requested.clear()
+                dest = root/mode
+                with patch.object(download, 'open_url', side_effect=open_fixture), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(entry([mode, '--destination', str(dest), '--cache-dir', str(root/'cache'), '--yes']), 0)
+                selected = [e for e in manifest['archives'] if e['classification'] == kind]
+                self.assertEqual(set(n for n in requested if n.endswith('.zip')), {e['filename'] for e in selected})
+                for e in selected:
+                    with zipfile.ZipFile(release/e['filename']) as archive:
+                        for name in archive.namelist():
+                            self.assertEqual((dest/name).read_bytes(), archive.read(name))
+                if mode == 'examples':
+                    self.assertEqual(len(list(dest.rglob('*.json'))), 8)
+                    self.assertTrue((dest/packaging.ROOT/'chem_screen/large_imgs/example/a.png').is_file())
                 else:
-                    self.send_response(200)
-                self.send_header("Content-Length", str(len(payload) - start))
-                self.end_headers()
-                self.wfile.write(payload[start:17] if truncate_first and len(requests) == 1 else payload[start:])
-
-            def log_message(self, *args):
-                pass
-
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            yield f"http://127.0.0.1:{server.server_port}", requests
-        finally:
-            server.shutdown()
-            server.server_close()
-            thread.join()
-
-    def test_both_modes_and_cached_rerun_over_local_http(self):
-        out, manifest = self.release()
-        with self.server(out) as (url, requests):
-            links = {p.name: f"{url}/{p.name}" for p in out.glob("*.zip")}
-            with contextlib.redirect_stdout(io.StringIO()) as output:
-                fetch(
-                    "examples",
-                    self.root / "dest",
-                    self.root / "cache",
-                    yes=True,
-                    manifest=manifest,
-                    links=links,
-                )
-                self.assertEqual(len(requests), 3)
-                fetch(
-                    "examples",
-                    self.root / "dest",
-                    self.root / "cache",
-                    yes=True,
-                    manifest=manifest,
-                    links=links,
-                )
-                self.assertEqual(len(requests), 3)
-                fetch(
-                    "all",
-                    self.root / "dest",
-                    self.root / "cache",
-                    yes=True,
-                    manifest=manifest,
-                    links=links,
-                )
-            self.assertIn("bytes", output.getvalue())
-            self.assertEqual(
-                len(list((self.root / "dest/examples").rglob("*.png"))), 18
-            )
-            self.assertEqual(len(list((self.root / "dest/images").rglob("*.png"))), 27)
-
-    def test_resume_fallback_and_checksum_failure(self):
-        payload = self.root / "payload"
-        payload.write_bytes(b"abcdef" * 100)
-        digest = sha256(payload)
-        for supported in (True, False):
-            destination = self.root / f"cached-{supported}"
-            destination.with_name(destination.name + ".part").write_bytes(
-                payload.read_bytes()[:17]
-            )
-            with self.server(self.root, supported) as (url, requests):
-                download_file(
-                    f"{url}/payload", destination, payload.stat().st_size, digest
-                )
-                self.assertEqual(requests[0][1], "bytes=17-")
-            self.assertEqual(destination.read_bytes(), payload.read_bytes())
-        with self.server(self.root) as (url, _):
-            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
-                download_file(f"{url}/payload", self.root / "bad", 600, "0" * 64)
-        self.assertFalse((self.root / "bad").exists())
-        self.assertFalse((self.root / "bad.part").exists())
-
-    def test_interrupted_http_transfer_retains_partial_then_resumes(self):
-        payload = self.root / "payload"
-        payload.write_bytes(b"abcdef" * 100)
-        destination = self.root / "interrupted"
-        with self.server(self.root, truncate_first=True) as (url, requests):
-            with self.assertRaisesRegex(ValueError, "Incomplete download retained"):
-                download_file(f"{url}/payload", destination, 600, sha256(payload))
-            self.assertEqual(destination.with_name("interrupted.part").stat().st_size, 17)
-            self.assertFalse(destination.exists())
-            download_file(f"{url}/payload", destination, 600, sha256(payload))
-            self.assertEqual(requests[1][1], "bytes=17-")
-        self.assertEqual(destination.read_bytes(), payload.read_bytes())
-
-    def test_published_manifest_discovery_and_unpublished_message(self):
-        from urllib.error import HTTPError
-
-        with patch(
-            "zf_cht_cell_counter.data.download.open_url",
-            side_effect=HTTPError("url", 404, "missing", {}, None),
-        ):
-            with self.assertRaisesRegex(ValueError, "unpublished"):
-                published_files()
-        response = io.BytesIO(
-            json.dumps(
-                {
-                    "files": [
-                        {
-                            "key": MANIFEST_FILENAME,
-                            "links": {"self": "https://example.test/file"},
-                        }
-                    ]
-                }
-            ).encode()
-        )
-        with patch("zf_cht_cell_counter.data.download.open_url", return_value=response):
-            self.assertEqual(
-                published_files()[MANIFEST_FILENAME], "https://example.test/file"
-            )
+                    self.assertEqual(len(list(dest.rglob('*.json'))), 24)
+                    self.assertFalse(any(p.name == 'example' for p in dest.rglob('*')))
+            self.assertTrue(all(p.read_bytes() == data for p, data in before.items()))
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     unittest.main()
