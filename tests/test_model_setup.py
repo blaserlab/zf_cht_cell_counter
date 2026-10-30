@@ -10,6 +10,41 @@ from zf_cht_cell_counter.config.model_setup import get_cached_file, load_model
 
 
 class ModelFileResolutionTests(unittest.TestCase):
+    def test_authoritative_release_paths_and_revision(self):
+        from zf_cht_cell_counter.config import model_setup as models
+
+        expected = {
+            "KEYENCE_GLOBAL_DEFAULT": {
+                "manifest_hspc": "models/keyence/geometry.json",
+                "model_hspc": "models/keyence/hspc/best_Unet_hspc_pick_red_original_04102026.json",
+                "manifest_cht": "models/keyence/geometry.json",
+                "model_cht": "models/keyence/cht/best_Unet_tail_pick_red_original_04062026.json",
+            },
+            "CS_GLOBAL_DEFAULT": {
+                "manifest_hspc": "models/chem_screen/geometry.json",
+                "model_hspc": "models/chem_screen/hspc/best_Unet_hspc_pick_red_normalize_original_04142026.json",
+                "manifest_cht": "models/chem_screen/geometry.json",
+                "model_cht": "models/chem_screen/cht/best_Unet_tail_pick_red_original_rotation_04072026.json",
+                "model_cht_large": "models/chem_screen/cht_large/best_Unet_tail_pick_red_original_rotation_04072026.json",
+            },
+            "COMBINED_GLOBAL_DEFAULT": {
+                "manifest_hspc": "models/combined/geometry.json",
+                "model_hspc": "models/combined/hspc/best_Unet_hspc_pick_red_normalize_original_04152026.json",
+            },
+        }
+        revision = "7342210a59633f2942931a05416d2b1f4f2272c1"
+        self.assertEqual(models.HF_REVISION_DEFAULT, revision)
+        self.assertEqual((models.HF_ID_DEFAULT, models.HF_REPO_DEFAULT), ("x-vesco", "zf_cell_counter"))
+        hub = types.SimpleNamespace(hf_hub_download=unittest.mock.Mock(return_value="/cache/file"))
+        with patch.dict(sys.modules, {"huggingface_hub": hub}):
+            for name, paths in expected.items():
+                self.assertEqual(getattr(models, name), paths)
+                for filename in paths.values():
+                    models.get_cached_file(filename, hf_id=models.HF_ID_DEFAULT, hf_repo=models.HF_REPO_DEFAULT)
+                    hub.hf_hub_download.assert_called_with(
+                        repo_id="x-vesco/zf_cell_counter", filename=filename, revision=revision,
+                    )
+
     def test_no_local_mirror_uses_hugging_face_cache(self):
         calls = []
 

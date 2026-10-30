@@ -23,7 +23,7 @@ class CliDocumentationTests(unittest.TestCase):
         args = run_parser().parse_args(
             [
                 "--img_dir",
-                "./data/examples/keyence/validation",
+                "./data/zf_cht_cell_counter_dataset/keyence/example",
                 "--img_type",
                 "keyence",
                 "--mode",

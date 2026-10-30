@@ -6,16 +6,17 @@ After the dataset record is published:
 
 ```bash
 zf_download_data examples --destination ./data
-run_count --img_dir ./data/examples/keyence/validation \
+run_count --img_dir ./data/zf_cht_cell_counter_dataset/keyence/example \
   --img_type keyence --mode full --inf_dir ./results/keyence --batch_size 1
-run_count --img_dir ./data/examples/chem_screen/validation \
+run_count --img_dir ./data/zf_cht_cell_counter_dataset/chem_screen/example \
   --img_type chem_screen --mode full --inf_dir ./results/chem_screen --batch_size 1
 ```
 
 These demonstrate execution, not a scientific acceptance threshold. Example
 images are copied from existing splits; do not train on validation examples
-and then describe them as held out. If the report shows an absent/short split,
-use an existing example folder and record which one was used.
+and then describe them as held out. If a group has fewer than two complete examples, inspect its packaging report.
+Nested source files (or colliding example names from different splits) remain
+in subdirectories; point the nonrecursive counting command at the actual folder.
 
 `uw_images` is a dataset name, **not** a supported `--img_type` value. Its
 appropriate pretrained model family/channel mapping needs maintainer input;

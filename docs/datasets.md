@@ -1,84 +1,53 @@
-# Downloading datasets
+# Download public datasets
 
-The configured dataset DOI is defined once in
-[`data/config.py`](../src/zf_cht_cell_counter/data/config.py) as `DATASET_DOI`.
-It currently refers to a reserved Zenodo record. ZIPs and the manifest have not
-been uploaded yet. A reservation does not make files public.
-
-After the maintainer uploads and publishes the release:
+The reserved DOI in `src/zf_cht_cell_counter/data/config.py` (`DATASET_DOI`) is
+`10.5281/zenodo.23440804`. The maintainer must publish the record and set its final
+version-specific DOI there. Live downloading remains pending publication.
 
 ```bash
-# Only the three small example ZIPs:
 zf_download_data examples --destination ./data
-# All full-dataset ZIPs; does not also fetch examples:
 zf_download_data all --destination ./data
 ```
 
-Each command retrieves the published record's file links through the Zenodo API,
-reads `dataset-manifest.json`, and selects archives by classification. It does
-not construct guessed ZIP URLs. If the record is private/unpublished, has no
-files, or lacks the manifest, the command reports the unavailable prerequisite.
-Network connection failures are reported separately as download failures.
+`examples` retrieves only `zf-cell-counter-examples.zip`; `all` retrieves every
+full-data part, without the examples ZIP. Both read `dataset-manifest.json`
+through file links returned by Zenodo's public record API. No authentication
+is needed. Size is printed before confirmation; add `--yes` for automation.
+`--cache-dir ./download-cache` overrides the default `./.zf-data-cache`.
+Valid cached ZIPs are reused. Downloads stream to disk and must match the
+manifest's compressed size and SHA-256 before automatic extraction.
 
-The command prints the total compressed bytes and extracted bytes before
-asking for confirmation. Add `--yes` for an explicit noninteractive download.
-Only the small manifest is requested before that confirmation.
-
-```bash
-zf_download_data examples --destination ./data --cache-dir ./download-cache --yes
-zf_download_data all --destination ./data --cache-dir ./download-cache --yes
-```
-
-| Argument | Default | Effect |
-|---|---|---|
-| `mode` | required: `examples` or `all` | Three example ZIPs, or every full ZIP |
-| `--destination` | current directory | Parent of `examples/` or `images/`; do not append those names yourself |
-| `--cache-dir` | `./.zf-data-cache` | Stores verified ZIPs and interrupted `*.part` downloads |
-| `--yes` | false | Confirms downloading without an interactive prompt; size is still printed |
-
-## Resulting paths
+The destination is the parent of this archive layout:
 
 ```text
-data/
-├── examples/
-│   ├── keyence/{train,test,validation}/
-│   ├── chem_screen/{train,test,validation}/
-│   └── uw_images/{train,test,validation}/
-└── images/
-    ├── keyence/{train,test,validation}/
-    ├── chem_screen/{train,test,validation}/
-    └── uw_images/{train,test,validation}/
+data/zf_cht_cell_counter_dataset/
+├── keyence/{train,test,validation,example}/
+├── chem_screen/{train,test,validation,example}/
+├── chem_screen/large_imgs/{train,test,validation,example}/
+└── uw_images/{train,test,validation,example}/
 ```
 
-Only the selected mode's tree is created. Absent/empty source splits have no
-files and may not create a directory. Every archive already contains its final
-`images/…` or `examples/…` prefix. Chemical-screen `large_files` samples go into
-`chem_screen/<existing split>/`, with no extra `large_files` directory.
+Only `example/` paths are created by `examples`; only train/test/validation paths
+are created by `all`. Empty splits have no files and need not create directories.
+For example, ordinary Keyence examples are in
+`data/zf_cht_cell_counter_dataset/keyence/example/`; large chem-screen examples
+are in `data/zf_cht_cell_counter_dataset/chem_screen/large_imgs/example/`.
+Nested source paths are retained. When selected examples have the same relative
+filename across splits, they get a split subdirectory beneath `example/`.
 
-## Integrity, restart, and conflicts
+Extraction rejects traversal paths and symlinks. Identical existing files are
+accepted; different files are preserved and cause an error. Use a clean destination
+or move conflicts before retrying. Keep space for ZIPs, extracted files, and a
+staging copy of the archive contents. Annotation bytes are preserved without
+parsing JSON or loading/unpickling `_seg.npy`.
 
-Downloads stream to disk. A partial file resumes using HTTP Range when supported;
-a server that ignores Range causes a clean restart. SHA-256 and byte sizes are
-checked against the manifest before extraction. ZIP contents and extracted file
-hashes are also checked against the manifest. The manifest is retrieved through
-HTTPS from the published record; checksums establish consistency with that record,
-not an independent signature.
+Packaging copies only complete image/JSON/segmentation triplets. Incomplete
+triplets are skipped and reported locally; annotation contents are not validated.
+The original train/test/validation assignments are retained, and examples are copies.
 
-Reruns reuse verified cached ZIPs and accept identical extracted files. Existing
-files with different content cause an error and are preserved. Move conflicting
-files or select a new destination/cache directory before retrying. Corrupt partials
-with a checksum mismatch are removed so a retry can start cleanly. Do not edit the
-manifest to bypass verification.
-
-Extraction rejects traversal paths, absolute paths, backslashes, symlinks,
-encrypted/special members, duplicate paths, and unexpected archive members.
-Files are verified in temporary staging and published with exclusive creation.
-Keep enough space for compressed archives, extracted data, and staging for one
-archive. Never load an untrusted pickle-based `_seg.npy`; packaging/downloading
-preserves annotation bytes without unpickling them.
-
-The definitions are **train** = weight updates, **test** = evaluation during
-training, **validation** = held out for final evaluation. Examples are copies
-of these assignments, not newly sampled training splits. See
-[workflows](workflows.md) before training: the current `train_count` command
-resplits flat input rather than directly consuming a published split tree.
+Models are obtained separately through Hugging Face's standard cache. Dataset
+installation and model installation are independent. Package installation does
+not automatically download datasets or model checkpoints. The paths and revision
+in `config/model_setup.py` are the authoritative model release configuration.
+See [packaging](dataset_packaging.md) for maintainer instructions and
+[workflows](workflows.md) for counting and training limitations.

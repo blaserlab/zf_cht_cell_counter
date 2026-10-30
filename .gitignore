@@ -1,3 +1,9 @@
 # Python-generated files
 __pycache__/
 *.py[cod]
+
+# Private dataset source mapping and local release outputs
+/dataset_sources.json
+/zenodo-upload/
+/.zf-data-cache/
+/.venv/
