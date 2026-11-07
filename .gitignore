@@ -7,3 +7,11 @@ __pycache__/
 /zenodo-upload/
 /.zf-data-cache/
 /.venv/
+
+# Private pretrained fallback settings and model assets
+/src/zf_cht_cell_counter/config/local_paths.py
+/models/
+/local_models/
+*.pth
+*.pt
+/work/

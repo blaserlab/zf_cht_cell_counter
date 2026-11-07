@@ -3,88 +3,34 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Union, Literal, Tuple, Mapping
 import json
 import os
+import runpy
+import sys
+from huggingface_hub.errors import HfHubHTTPError, LocalEntryNotFoundError, OfflineModeIsEnabled
+from requests.exceptions import RequestException
 
 KEYENCE_GLOBAL_DEFAULT = {
   "manifest_hspc": "models/keyence/geometry.json",
-  "model_hspc": "models/keyence/hspc/best_Unet_hspc_pick_red_original_04102026.json",
+  "model_hspc": "models/keyence/hspc/best_Unet_tail_pick_red_original_04062026.json",
   "manifest_cht": "models/keyence/geometry.json",
   "model_cht": "models/keyence/cht/best_Unet_tail_pick_red_original_04062026.json"
 }
 
 CS_GLOBAL_DEFAULT = {
-  "manifest_hspc": "models/chem_screen/geometry.json",
+  "manifest_hspc": "models/chem_screen/geom_config.json",
   "model_hspc": "models/chem_screen/hspc/best_Unet_hspc_pick_red_normalize_original_04142026.json",
-  "manifest_cht": "models/chem_screen/geometry.json",
+  "manifest_cht": "models/chem_screen/geom_config.json",
   "model_cht": "models/chem_screen/cht/best_Unet_tail_pick_red_original_rotation_04072026.json",
   "model_cht_large": "models/chem_screen/cht_large/best_Unet_tail_pick_red_original_rotation_04072026.json"
 }
 
 COMBINED_GLOBAL_DEFAULT = {
-  "manifest_hspc": "models/combined/geometry.json",
+  "manifest_hspc": "models/combined/geom_config.json",
   "model_hspc": "models/combined/hspc/best_Unet_hspc_pick_red_normalize_original_04152026.json"
 }
 
-LOCAL_ROOT = Path(
-    "~/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images"
-).expanduser()
-
-KEYENCE_LOCAL = {
-    "manifest_hspc": LOCAL_ROOT / "shared_splits/keyence/geom_config.json",
-    "manifest_cht": LOCAL_ROOT / "shared_splits/keyence/geom_config.json",
-    "model_hspc": LOCAL_ROOT / (
-        "output/own_lab_sweep/keyence/updated_hspc_aug_sweep_trainfxn/"
-        "keyence__combo_006/"
-        "best_Unet_hspc_pick_red_original_04102026.json"
-    ),
-    "model_cht": LOCAL_ROOT / (
-        "output/own_sweep/cht_training/keyence/"
-        "keyence_cht__combo_008/full_img_split/"
-        "best_Unet_tail_pick_red_original_04062026.json"
-    ),
-}
-
-CS_LOCAL = {
-    "manifest_hspc": LOCAL_ROOT / "shared_splits/chem_screen/geom_config.json",
-    "manifest_cht": LOCAL_ROOT / "shared_splits/chem_screen/geom_config.json",
-    "model_hspc": LOCAL_ROOT / (
-        "output/own_lab_sweep/chem_screen/updated_hspc_aug_sweep/"
-        "chem_screen__combo_001/"
-        "best_Unet_hspc_pick_red_normalize_original_04142026.json"
-    ),
-    "model_cht": LOCAL_ROOT / (
-        "output/own_lab_sweep/cht_training/chem_screen/"
-        "chem_screen_cht__combo_007/full_img_split/"
-        "best_Unet_tail_pick_red_original_rotation_04072026.json"
-    ),
-    "model_cht_large": LOCAL_ROOT / (
-        "output/own_lab_sweep/cht_training/chem_screen/"
-        "chem_screen_cht__combo_007/large_img_split/"
-        "best_Unet_tail_pick_red_original_rotation_04072026.json"
-    ),
-}
-
-COMBINED_LOCAL = {
-    "manifest_hspc": LOCAL_ROOT / "shared_splits/combined/geom_config.json",
-    "model_hspc": LOCAL_ROOT / (
-        "output/own_lab_sweep/combined/updated_hspc_aug_sweep/"
-        "combined__combo_003/"
-        "best_Unet_hspc_pick_red_normalize_original_04152026.json"
-    ),
-}
-
-# Prefer existing local JSONs; otherwise retain the Hugging Face paths.
-for defaults, local_paths in (
-    (KEYENCE_GLOBAL_DEFAULT, KEYENCE_LOCAL),
-    (CS_GLOBAL_DEFAULT, CS_LOCAL),
-    (COMBINED_GLOBAL_DEFAULT, COMBINED_LOCAL),
-):
-    for key, path in local_paths.items():
-        if path.is_file():
-            defaults[key] = str(path)
-
 HF_ID_DEFAULT = os.getenv("ZF_CHT_HF_OWNER", "xvesco")
 HF_REPO_DEFAULT = os.getenv("ZF_CHT_HF_REPO", "zf_cht_cell_counter")
-HF_REVISION_DEFAULT = os.getenv("ZF_CHT_HF_REVISION", "d2ff1902b8d3a3ac7463bf951218a825bc48b92a")
+HF_REVISION_DEFAULT = os.getenv("ZF_CHT_HF_REVISION", "7342210a59633f2942931a05416d2b1f4f2272c1")
 
 
 def apply_model_overrides(
@@ -339,6 +285,31 @@ def override_modelmeta_from_args(meta: ModelMeta, args, *, name: str) -> ModelMe
 
     return replace(meta, **updates)
 
+def _local_files() -> Mapping[str, Union[str, Path]]:
+    """Load private path settings only after a Hub request fails."""
+    script = Path(__file__).with_name("local_paths.py")
+    if not script.is_file():
+        return {}
+    return runpy.run_path(str(script)).get("LOCAL_FILES", {})
+
+
+def _fallback_file(filename: str, error: Exception) -> Path:
+    local = _local_files().get(filename)
+    if local is None:
+        raise error
+    path = Path(local).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Hugging Face failed for {filename}; configured local fallback is missing: {path}"
+        ) from error
+    print(
+        f"[model fallback] Hugging Face failed for {filename} "
+        f"({type(error).__name__}: {error}). Using local file: {path}",
+        file=sys.stderr, flush=True,
+    )
+    return path.absolute()
+
+
 def get_cached_file(
     model_pth: Optional[Union[str, Path]] = None,
     *,
@@ -349,26 +320,27 @@ def get_cached_file(
 ) -> Optional[Path]:
     """Fetch pretrained files from the Hub, or explicitly resolve a training file.
 
-    A relative Hub filename never consults the working directory. Local paths
-    are accepted only for self-trained metadata/checkpoints, not as a mirror.
+    Hub files are tried first, including the standard Hub cache. On a Hub or
+    network error, consult the ignored local_paths.py mapping. Self-trained
+    files still resolve directly when allow_local=True.
     """
     if model_pth is None:
         return None
     p = Path(model_pth).expanduser()
-
-    if p.is_file():
-        return p.absolute()
-
     if allow_local:
-        raise FileNotFoundError(f"Local model file not found: {p}")
-
+        if not p.is_file():
+            raise FileNotFoundError(f"Local self-trained model file not found: {p}")
+        return p.absolute()
     if p.is_absolute() or ".." in p.parts:
         raise ValueError(f"Expected a Hugging Face repository-relative filename: {model_pth}")
     from huggingface_hub import hf_hub_download
-    return Path(hf_hub_download(
-        repo_id=f"{hf_id}/{hf_repo}", filename=p.as_posix(),
-        revision=revision if revision is not None else HF_REVISION_DEFAULT,
-    ))
+    try:
+        return Path(hf_hub_download(
+            repo_id=f"{hf_id}/{hf_repo}", filename=p.as_posix(),
+            revision=revision if revision is not None else HF_REVISION_DEFAULT,
+        ))
+    except (HfHubHTTPError, LocalEntryNotFoundError, OfflineModeIsEnabled, RequestException) as error:
+        return _fallback_file(p.as_posix(), error)
 
 from typing import Any, Dict
 
@@ -662,12 +634,20 @@ def load_model(
     ckpt_ref = Path(str(ckpt_path)).expanduser()
     # Hub snapshot paths preserve repository-relative directories and revision.
     parts = src_path.parts
-    if pretrained and "snapshots" in parts:
-        if "snapshots" not in parts or parts.index("snapshots") + 2 >= len(parts):
-            raise ValueError(f"Expected Hugging Face snapshot metadata: {src_path}")
-        idx = len(parts) - 1 - parts[::-1].index("snapshots")
-        revision = parts[idx + 1]
-        repo_parent = Path(*parts[idx + 2:-1])
+    if pretrained:
+        # A fallback JSON is outside the Hub cache: recover its repository key
+        # from the private mapping so its checkpoint also tries the Hub first.
+        local_ref = next((key for key, value in _local_files().items()
+                          if Path(value).expanduser().absolute() == src_path), None) if "snapshots" not in parts else None
+        if local_ref is not None:
+            revision = HF_REVISION_DEFAULT
+            repo_parent = Path(local_ref).parent
+        else:
+            if "snapshots" not in parts or parts.index("snapshots") + 2 >= len(parts):
+                raise ValueError(f"Expected Hugging Face snapshot metadata or configured fallback: {src_path}")
+            idx = len(parts) - 1 - parts[::-1].index("snapshots")
+            revision = parts[idx + 1]
+            repo_parent = Path(*parts[idx + 2:-1])
         if ckpt_ref.is_absolute() or ckpt_ref.parent == Path("."):
             ckpt_ref = repo_parent / ckpt_ref.name
         resolve_ckpt_path = get_cached_file(

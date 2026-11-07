@@ -1,4 +1,6 @@
 import json
+import contextlib
+import io
 import sys
 import tempfile
 import types
@@ -16,25 +18,25 @@ class ModelFileResolutionTests(unittest.TestCase):
         expected = {
             "KEYENCE_GLOBAL_DEFAULT": {
                 "manifest_hspc": "models/keyence/geometry.json",
-                "model_hspc": "models/keyence/hspc/best_Unet_hspc_pick_red_original_04102026.json",
+                "model_hspc": "models/keyence/hspc/best_Unet_tail_pick_red_original_04062026.json",
                 "manifest_cht": "models/keyence/geometry.json",
                 "model_cht": "models/keyence/cht/best_Unet_tail_pick_red_original_04062026.json",
             },
             "CS_GLOBAL_DEFAULT": {
-                "manifest_hspc": "models/chem_screen/geometry.json",
+                "manifest_hspc": "models/chem_screen/geom_config.json",
                 "model_hspc": "models/chem_screen/hspc/best_Unet_hspc_pick_red_normalize_original_04142026.json",
-                "manifest_cht": "models/chem_screen/geometry.json",
+                "manifest_cht": "models/chem_screen/geom_config.json",
                 "model_cht": "models/chem_screen/cht/best_Unet_tail_pick_red_original_rotation_04072026.json",
                 "model_cht_large": "models/chem_screen/cht_large/best_Unet_tail_pick_red_original_rotation_04072026.json",
             },
             "COMBINED_GLOBAL_DEFAULT": {
-                "manifest_hspc": "models/combined/geometry.json",
+                "manifest_hspc": "models/combined/geom_config.json",
                 "model_hspc": "models/combined/hspc/best_Unet_hspc_pick_red_normalize_original_04152026.json",
             },
         }
         revision = "7342210a59633f2942931a05416d2b1f4f2272c1"
         self.assertEqual(models.HF_REVISION_DEFAULT, revision)
-        self.assertEqual((models.HF_ID_DEFAULT, models.HF_REPO_DEFAULT), ("x-vesco", "zf_cell_counter"))
+        self.assertEqual((models.HF_ID_DEFAULT, models.HF_REPO_DEFAULT), ("xvesco", "zf_cht_cell_counter"))
         hub = types.SimpleNamespace(hf_hub_download=unittest.mock.Mock(return_value="/cache/file"))
         with patch.dict(sys.modules, {"huggingface_hub": hub}):
             for name, paths in expected.items():
@@ -42,7 +44,7 @@ class ModelFileResolutionTests(unittest.TestCase):
                 for filename in paths.values():
                     models.get_cached_file(filename, hf_id=models.HF_ID_DEFAULT, hf_repo=models.HF_REPO_DEFAULT)
                     hub.hf_hub_download.assert_called_with(
-                        repo_id="x-vesco/zf_cell_counter", filename=filename, revision=revision,
+                        repo_id="xvesco/zf_cht_cell_counter", filename=filename, revision=revision,
                     )
 
     def test_no_local_mirror_uses_hugging_face_cache(self):
@@ -95,6 +97,50 @@ class ModelFileResolutionTests(unittest.TestCase):
             ],
         )
         self.assertEqual(result.name, "model.json")
+
+    def test_fallback_is_lazy_and_preserves_unmapped_errors(self):
+        from zf_cht_cell_counter.config import model_setup as models
+        from huggingface_hub.errors import LocalEntryNotFoundError
+        error = LocalEntryNotFoundError("offline and uncached")
+        with tempfile.TemporaryDirectory() as tmp:
+            local = Path(tmp) / "model.json"
+            local.write_text("{}")
+            hub = types.SimpleNamespace(hf_hub_download=unittest.mock.Mock(return_value="/cache/model.json"))
+            with patch.dict(sys.modules, {"huggingface_hub": hub}), patch.object(models, "_local_files") as mapping:
+                get_cached_file("model.json", hf_id="owner", hf_repo="repo")
+                mapping.assert_not_called()
+                hub.hf_hub_download.side_effect = error
+                mapping.return_value = {"model.json": str(local)}
+                with contextlib.redirect_stderr(io.StringIO()) as messages:
+                    self.assertEqual(get_cached_file("model.json", hf_id="owner", hf_repo="repo"), local)
+                self.assertIn("[model fallback]", messages.getvalue())
+                self.assertIn(str(local), messages.getvalue())
+                mapping.return_value = {}
+                with self.assertRaises(LocalEntryNotFoundError) as caught:
+                    get_cached_file("model.json", hf_id="owner", hf_repo="repo")
+                self.assertIs(caught.exception, error)
+
+    def test_fallback_metadata_and_checkpoint_still_try_hub(self):
+        from zf_cht_cell_counter.config import model_setup as models
+        from huggingface_hub.errors import LocalEntryNotFoundError
+        with tempfile.TemporaryDirectory() as tmp:
+            local = Path(tmp) / "model.json"
+            ckpt = Path(tmp) / "weights.pth"
+            ckpt.touch()
+            local.write_text(json.dumps({"best_model_path": "/old/weights.pth",
+                "aug_type": "original", "rgb_to_grey": "pick_red",
+                "train_dim": 32, "best_threshold": 0.5}))
+            download = unittest.mock.Mock(side_effect=LocalEntryNotFoundError("offline"))
+            hub = types.SimpleNamespace(hf_hub_download=download)
+            mapping = {"models/test/model.json": str(local), "models/test/weights.pth": str(ckpt)}
+            with patch.dict(sys.modules, {"huggingface_hub": hub}), patch.object(models, "_local_files", return_value=mapping):
+                with contextlib.redirect_stderr(io.StringIO()) as messages:
+                    resolved = get_cached_file("models/test/model.json", hf_id="owner", hf_repo="repo")
+                    meta = load_model(model_path=resolved, kind="hspc", name="hspc_model",
+                                      hf_id="owner", hf_repo="repo", pretrained=True)
+            self.assertEqual(meta.checkpoint_path, ckpt)
+            self.assertEqual([call.kwargs["filename"] for call in download.call_args_list],
+                             ["models/test/model.json", "models/test/weights.pth"])
 
     def test_model_json_uses_sibling_checkpoint(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -164,7 +210,7 @@ class ModelFileResolutionTests(unittest.TestCase):
                 path = Path(tmp) / "snapshots" / "cache" / "snapshots" / kwargs["revision"] / kwargs["filename"]
                 path.parent.mkdir(parents=True, exist_ok=True)
                 if path.suffix == ".json":
-                    if path.name == "geometry.json":
+                    if path.name in ("geometry.json", "geom_config.json"):
                         value = {
                             "patch_height": 16,
                             "cht_final_dim": 32,
@@ -206,7 +252,7 @@ class ModelFileResolutionTests(unittest.TestCase):
                 self.assertTrue(cfg.cht.checkpoint_path.is_file())
             self.assertTrue(all(c["revision"] == "selectedsha" for c in calls))
             self.assertTrue(
-                all(c["repo_id"] == "x-vesco/zf_cell_counter" for c in calls)
+                all(c["repo_id"] == "xvesco/zf_cht_cell_counter" for c in calls)
             )
             self.assertTrue(
                 any(c["filename"] == "models/keyence/cht/checkpoint.pth" for c in calls)
