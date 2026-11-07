@@ -24,9 +24,67 @@ COMBINED_GLOBAL_DEFAULT = {
   "model_hspc": "models/combined/hspc/best_Unet_hspc_pick_red_normalize_original_04152026.json"
 }
 
-HF_ID_DEFAULT = os.getenv("ZF_CHT_HF_OWNER", "x-vesco")
-HF_REPO_DEFAULT = os.getenv("ZF_CHT_HF_REPO", "zf_cell_counter")
-HF_REVISION_DEFAULT = os.getenv("ZF_CHT_HF_REVISION", "7342210a59633f2942931a05416d2b1f4f2272c1")
+LOCAL_ROOT = Path(
+    "~/network/X/Labs/Blaser/share/shared_projects/AI_Manuscript_Images"
+).expanduser()
+
+KEYENCE_LOCAL = {
+    "manifest_hspc": LOCAL_ROOT / "shared_splits/keyence/geom_config.json",
+    "manifest_cht": LOCAL_ROOT / "shared_splits/keyence/geom_config.json",
+    "model_hspc": LOCAL_ROOT / (
+        "output/own_lab_sweep/keyence/updated_hspc_aug_sweep_trainfxn/"
+        "keyence__combo_006/"
+        "best_Unet_hspc_pick_red_original_04102026.json"
+    ),
+    "model_cht": LOCAL_ROOT / (
+        "output/own_sweep/cht_training/keyence/"
+        "keyence_cht__combo_008/full_img_split/"
+        "best_Unet_tail_pick_red_original_04062026.json"
+    ),
+}
+
+CS_LOCAL = {
+    "manifest_hspc": LOCAL_ROOT / "shared_splits/chem_screen/geom_config.json",
+    "manifest_cht": LOCAL_ROOT / "shared_splits/chem_screen/geom_config.json",
+    "model_hspc": LOCAL_ROOT / (
+        "output/own_lab_sweep/chem_screen/updated_hspc_aug_sweep/"
+        "chem_screen__combo_001/"
+        "best_Unet_hspc_pick_red_normalize_original_04142026.json"
+    ),
+    "model_cht": LOCAL_ROOT / (
+        "output/own_lab_sweep/cht_training/chem_screen/"
+        "chem_screen_cht__combo_007/full_img_split/"
+        "best_Unet_tail_pick_red_original_rotation_04072026.json"
+    ),
+    "model_cht_large": LOCAL_ROOT / (
+        "output/own_lab_sweep/cht_training/chem_screen/"
+        "chem_screen_cht__combo_007/large_img_split/"
+        "best_Unet_tail_pick_red_original_rotation_04072026.json"
+    ),
+}
+
+COMBINED_LOCAL = {
+    "manifest_hspc": LOCAL_ROOT / "shared_splits/combined/geom_config.json",
+    "model_hspc": LOCAL_ROOT / (
+        "output/own_lab_sweep/combined/updated_hspc_aug_sweep/"
+        "combined__combo_003/"
+        "best_Unet_hspc_pick_red_normalize_original_04152026.json"
+    ),
+}
+
+# Prefer existing local JSONs; otherwise retain the Hugging Face paths.
+for defaults, local_paths in (
+    (KEYENCE_GLOBAL_DEFAULT, KEYENCE_LOCAL),
+    (CS_GLOBAL_DEFAULT, CS_LOCAL),
+    (COMBINED_GLOBAL_DEFAULT, COMBINED_LOCAL),
+):
+    for key, path in local_paths.items():
+        if path.is_file():
+            defaults[key] = str(path)
+
+HF_ID_DEFAULT = os.getenv("ZF_CHT_HF_OWNER", "xvesco")
+HF_REPO_DEFAULT = os.getenv("ZF_CHT_HF_REPO", "zf_cht_cell_counter")
+HF_REVISION_DEFAULT = os.getenv("ZF_CHT_HF_REVISION", "d2ff1902b8d3a3ac7463bf951218a825bc48b92a")
 
 
 def apply_model_overrides(
@@ -297,10 +355,13 @@ def get_cached_file(
     if model_pth is None:
         return None
     p = Path(model_pth).expanduser()
-    if allow_local:
-        if not p.is_file():
-            raise FileNotFoundError(f"Local self-trained model file not found: {p}")
+
+    if p.is_file():
         return p.absolute()
+
+    if allow_local:
+        raise FileNotFoundError(f"Local model file not found: {p}")
+
     if p.is_absolute() or ".." in p.parts:
         raise ValueError(f"Expected a Hugging Face repository-relative filename: {model_pth}")
     from huggingface_hub import hf_hub_download
@@ -601,7 +662,7 @@ def load_model(
     ckpt_ref = Path(str(ckpt_path)).expanduser()
     # Hub snapshot paths preserve repository-relative directories and revision.
     parts = src_path.parts
-    if pretrained:
+    if pretrained and "snapshots" in parts:
         if "snapshots" not in parts or parts.index("snapshots") + 2 >= len(parts):
             raise ValueError(f"Expected Hugging Face snapshot metadata: {src_path}")
         idx = len(parts) - 1 - parts[::-1].index("snapshots")
@@ -616,7 +677,10 @@ def load_model(
         # Locally trained outputs remain local, including sibling checkpoint
         # fallback for a moved bundle with an obsolete absolute training path.
         sibling = base / ckpt_ref.name
-        candidate = sibling if sibling.is_file() else (ckpt_ref if ckpt_ref.is_absolute() else base / ckpt_ref)
+        candidate = ckpt_ref if ckpt_ref.is_absolute() else base / ckpt_ref
+        if not candidate.is_file():
+            candidate = sibling
+
         if not candidate.is_file() and local_dict.get("model_path"):
             backup = Path(str(local_dict["model_path"])).expanduser()
             candidate = backup if backup.is_absolute() else base / backup
