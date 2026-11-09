@@ -44,10 +44,3 @@ parsing JSON or loading/unpickling `_seg.npy`.
 Packaging copies only complete image/JSON/segmentation triplets. Incomplete
 triplets are skipped and reported locally; annotation contents are not validated.
 The original train/test/validation assignments are retained, and examples are copies.
-
-Models are obtained separately through Hugging Face's standard cache. Dataset
-installation and model installation are independent. Package installation does
-not automatically download datasets or model checkpoints. The paths and revision
-in `config/model_setup.py` are the authoritative model release configuration.
-See [packaging](dataset_packaging.md) for maintainer instructions and
-[workflows](workflows.md) for counting and training limitations.

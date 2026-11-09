@@ -15,9 +15,7 @@ sample_seg.npy    HSPC instance annotations
 ```
 
 The basename must match exactly. Keep images with their annotations in the
-same source split folder. Do not include image extensions inside sidecar
-basenames. Full dataset packaging includes incomplete samples and reports their
-missing annotations; examples require both annotations.
+same source split folder.
 
 CHT JSON currently uses the first shape's `points` polygon. Use one continuous
 polygon labeled `tail`; multiple regions/holes are not safely represented by
@@ -50,7 +48,3 @@ and channel 1 to red. Inference defaults are `--cht_nd2_chan R` and
 must match actual acquisition order. `--nd2_rgb_index` is a free string; its
 length should match the ND2 channel count. R/G/B/GREY channel selection is
 separate from the metadata's RGB-to-grey setting.
-
-**TODO — lab input:** record reporter/channel order, bit depth, projection rules,
-and the intended model family for every released uw_images acquisition: ______.
-See [annotation protocol](annotation_protocol.md) for existing biological rules.

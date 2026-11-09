@@ -2,8 +2,7 @@
 
 Segment the caudal hematopoietic tissue (CHT) and count fluorescent hematopoietic
 stem and progenitor cells (HSPCs) with a PyTorch command-line tool. Pretrained
-models support the repository's Keyence and chemical-screen imaging domains;
-check channel mappings and applicability before interpreting counts from a new lab.
+models support the repo's Keyence and chemical-screen imaging domains.
 
 ## Install
 
@@ -19,13 +18,45 @@ python -m pip install 'git+https://github.com/x-vesco/zf_cht_cell_counter.git'
 PyTorch uses CUDA when available and otherwise CPU. See
 [installation](docs/installation.md) for CPU wheels, GPU setup, ND2 support,
 local development, and tests. Dataset downloads are always explicit; installation
-does not download datasets or pretrained models.
+does not download datasets or pretrained models, which are automatically downloaded
+from [Hugging Face](https://huggingface.co/xvesco/zf_cht_cell_counter).
+
+## Count your own images
+
+Place your own images in one folder; input collection does not search
+subdirectories. Annotations are not required for ordinary counting.
+Check the [image formats and channel settings](docs/image_formats.md)
+before running. Internet access is needed on the first run to download
+pretrained models.
+
+```bash
+run_count \
+  --img_dir /path/to/images \
+  --img_type keyence \
+  --mode full \
+  --inf_dir ./results/keyence \
+  --batch_size 1
+```
+
+Choose the pretrained model family appropriate for your images:
+
+- **keyence:** Models trained on fluorescence microscopy images acquired with a Keyence BZ-X710 microscope at 10× magnification, centered on the CHT region of zebrafish embryos.
+- **chem_screen:** Models trained on fluorescence microscopy images acquired with a PerkinElmer Opera Phenix Plus High-Content Screening System at 20× magnification for chemical screening.
+- **combined:** An HSPC model trained on both datasets, paired with
+  size-dependent CHT segmentation models.
+
+Use a separate output directory and start with a few representative images.
+`--mode tail` generates only CHT predictions.
+
+Inspect predicted masks and validate cell counts against manual annotations
+before analyzing a new dataset. See
+[counting workflows](docs/workflows.md#count-your-own-images) and
+[output files](docs/workflows.md#counting-stages-and-outputs) for details.
 
 ## Download examples and count
 
-**Dataset release status:** the Zenodo DOI is reserved; ZIPs have not yet been
-uploaded/published. The commands below become usable after publication. Until
-then the downloader explains that the record/files are unavailable.
+**Dataset release status:** the Zenodo DOI not created but the commands below become usable
+after Zenodo publication.
 
 ```bash
 zf_download_data examples --destination ./data
@@ -51,27 +82,15 @@ and a dated `*_cellcounts_*.csv` under `--inf_dir`. Pretrained model metadata an
 checkpoints are fetched from Hugging Face and reused through its normal cache.
 Real example counts and expected-output tolerances still need maintainer verification.
 
-## Maintainer packaging
+## Annotate and fine-tune
 
-```bash
-cp docs/dataset_sources.template.json dataset_sources.json
-# Edit paths only if needed.
-zf_package_data
-```
+Training requires original images with matching CHT LabelMe `.json`
+annotations and HSPC `_seg.npy` instance annotations. Both sidecars are
+required by the current training pipeline, including in tail mode.
 
-Inspect `zenodo-upload/packaging-report.json`, the generated ZIP list, and total
-size. Upload all ZIPs and `dataset-manifest.json`; normally do not upload the
-report because it may contain private paths. Publish the Zenodo record, set the
-final version-specific DOI in `DATASET_DOI` in
-`src/zf_cht_cell_counter/data/config.py`, and test both download modes from a
-clean directory. See [packaging and quota limits](docs/dataset_packaging.md).
-
-Packaging copies only complete triplets; incomplete triplets are skipped and
-reported. Packaging does not validate annotation contents. Models are obtained
-separately through Hugging Face's standard cache. Dataset installation and model
-installation are independent; package installation does not automatically download
-either datasets or model checkpoints. The current `config/model_setup.py` paths
-and revision are the authoritative model release configuration.
+Read the [laboratory annotation protocol](docs/annotation_protocol.md)
+and [fine-tuning instructions](docs/workflows.md#fine-tune-on-newly-annotated-images)
+before preparing a training run.
 
 ## Guides
 
@@ -79,11 +98,7 @@ and revision are the authoritative model release configuration.
 - [Examples, own images, counting, training, and outputs](docs/workflows.md)
 - [Every `run_count` and `train_count` argument](docs/cli_reference.md)
 - [Download examples or all datasets](docs/datasets.md)
-- [Package data and publish on Zenodo](docs/dataset_packaging.md)
 - [Pretrained models, cache, and revisions](docs/model_repository.md)
 - [Image formats, channels, and annotations](docs/image_formats.md)
 - [Laboratory annotation protocol](docs/annotation_protocol.md)
 - [Annotation tooling roadmap (proposed features)](docs/annotation_workflow.md)
-- [Open maintainer questions](docs/maintainer_todos.md)
-
-Please cite this repository and the dataset record after it is published.

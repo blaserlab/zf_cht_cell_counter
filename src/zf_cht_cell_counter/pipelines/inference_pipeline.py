@@ -175,6 +175,7 @@ def _rt_value_for_split(rt: dict[str, Any], map_key: str, split_name: str, defau
             return values[""]
     return rt.get(default_key)
   
+
 def run_hspc_for_split(
     *,
     split_root: Path,
@@ -185,30 +186,41 @@ def run_hspc_for_split(
     rt: dict[str, Any],
     roi_meta_df: Optional[pd.DataFrame],
     args,
-    ) -> Optional[Path]:
+) -> Optional[Path]:
 
     patches_dir = split_root / "patches"
     crop_dir = split_root / "crop_and_rotated"
 
     if not split_root.is_dir() or not any(split_root.iterdir()):
         raise FileNotFoundError(f"Split dir missing/empty: {split_root}")
+
     if not patches_dir.is_dir():
-        raise FileNotFoundError(f"Missing patches dir for {split_name}: {patches_dir}")
-    patch_inputs = _collect_model_input_paths(str(patches_dir))
-    is_combined_patch_only = str(getattr(args, "img_type", "")).strip().lower() == "combined"
-    if not patch_inputs and not is_combined_patch_only:
-        print(f"[run_hspc_for_split] Skipping {split_name}: no patch inputs found in {patches_dir}")
-        return None
-    if not patch_inputs and is_combined_patch_only:
-        print(
-            f"[run_hspc_for_split] Proceeding with combined patch-only HSPC despite "
-            f"no model inputs found by the pre-check in {patches_dir}; run_unet will perform final input discovery."
+        raise FileNotFoundError(
+            f"Missing patches dir for {split_name}: {patches_dir}"
         )
+
+    patch_inputs = _collect_model_input_paths(str(patches_dir))
+
+    # Skip empty branches for every model family, including combined.
+    if not patch_inputs:
+        print(
+            f"[run_hspc_for_split] Skipping {split_name}: "
+            f"no patch inputs found in {patches_dir}",
+            flush=True,
+        )
+        return None
+
+    is_combined_patch_only = (
+        str(getattr(args, "img_type", "")).strip().lower() == "combined"
+    )
+
     if is_combined_patch_only and not crop_dir.is_dir():
         print(
-            f"[run_hspc_for_split] Using patch directory as image_dir for combined patch-only HSPC: {patches_dir}"
+            "[run_hspc_for_split] Using patch directory as image_dir "
+            f"for combined patch-only HSPC: {patches_dir}"
         )
         crop_dir = patches_dir
+
     if not crop_dir.is_dir():
         if "normalize" in str(cfg.hspc.aug_type).lower():
             raise FileNotFoundError(
@@ -216,8 +228,7 @@ def run_hspc_for_split(
                 "Auto-rebuild fallback is disabled for normalize aug_type because "
                 "normalized crops must come from preprocessing intermediates."
             )
-            
-        # Refactor support: if crop_and_rotated imds were skipped, ROI-aligned full images from source metadata/masks on demand.
+
         rebuilt = rebuild_stitched_from_fullsize(
             source_dir=split_root,
             target_dir=crop_dir,
@@ -233,12 +244,13 @@ def run_hspc_for_split(
             ),
             cht_final_dim=int(cht_final_dim),
         )
+
         if not crop_dir.is_dir() or not any(crop_dir.iterdir()):
             raise FileNotFoundError(
                 f"Missing crop_and_rotated dir for {split_name}: {crop_dir}. "
                 f"Auto-rebuild output keys: {list(rebuilt.keys())[:5]}"
             )
-            
+
     run_unet(
         model_path=cfg.hspc.checkpoint_path,
         root_dir=patches_dir,
@@ -261,15 +273,11 @@ def run_hspc_for_split(
             "hspc_post_proc_rescale",
         ),
         save_inst_maps=getattr(args, "save_inst_npy", False),
-        group_hspc_patches_by_root=getattr(args, "group_hspc_patches_by_root", False),
-        )
+        group_hspc_patches_by_root=getattr(
+            args, "group_hspc_patches_by_root", False
+        ),
+    )
 
-    ## stitch full-image probability maps first; optional *_inst.npy is then derived
-    ## from those full maps in compare_instance_seg(save_inst_maps=True).
-    ext_interest = "_probs.npy"
-    assemb_val = False
-    if getattr(args, "compare_inst_seg", False):
-        assemb_val = True
     cellcounts_csv = assemble_probs_per_dir(
         image_dir=crop_dir,
         patch_dir=patches_dir,
@@ -279,15 +287,15 @@ def run_hspc_for_split(
         ninety_five_perc_area=rt["adj_p95_cell_area"],
         aug_type=cfg.hspc.aug_type,
         rgb_to_grey=cfg.hspc.rgb_to_grey,
-        ext_interest=ext_interest,
+        ext_interest="_probs.npy",
         save_inst_maps=bool(getattr(args, "save_inst_npy", False)),
         roi_meta_df=roi_meta_df,
         debug=True,
-        validation=assemb_val,
+        validation=bool(getattr(args, "compare_inst_seg", False)),
     )
 
     return Path(cellcounts_csv)
-
+  
 def run_hspc_splits(*, 
                     args, 
                     inf_dir: Path, 

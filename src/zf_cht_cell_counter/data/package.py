@@ -58,7 +58,10 @@ def inventory(sources, base=Path(".")):
                 for image in files:
                     if image.suffix.lower() not in IMAGE_EXTENSIONS or image.name.lower().endswith(BLOCKED_IMAGE_SUFFIXES):
                         continue
-                    companions = [image.with_name(image.stem + suffix) for suffix in (".json", "_seg.npy")]
+                    annotation = image.with_suffix(".json")
+                    if not annotation.is_file():
+                        annotation = root.parent.parent / (image.stem + ".json")
+                    companions = [annotation, image.with_name(image.stem + "_seg.npy")]
                     paired.update(p for p in companions if p.is_file())
                     missing = [p.name for p in companions if not p.is_file()]
                     if missing:
@@ -66,7 +69,10 @@ def inventory(sources, base=Path(".")):
                         continue
                     relative = image.relative_to(root)
                     paths = [image, *companions]
-                    names = [f"{ROOT}/{dataset}/{split}/{p.relative_to(root).as_posix()}" for p in paths]
+                    names = [
+                        f"{ROOT}/{dataset}/{split}/{(relative.parent / p.name).as_posix()}"
+                        for p in paths
+                    ]
                     for name in names:
                         if "\\" in name or ":" in name:
                             raise ValueError(f"Nonportable archive filename: {name}")
@@ -84,7 +90,8 @@ def select_examples(samples, report):
     selected = []
     priority = {"validation": 0, "test": 1, "train": 2}
     for group in GROUPS:
-        choices = sorted((s for s in samples if s["group"] == group),
+        choices = sorted((s for s in samples
+                         if s["group"] == group and s["split"] == "validation"),
                          key=lambda s: (priority[s["split"]], s["relative"]))[:2]
         if len(choices) < 2:
             report["short_examples"].append(f"{group}: {len(choices)}/2 complete examples")

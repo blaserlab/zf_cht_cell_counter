@@ -8,9 +8,7 @@ external to the installed package and is reused automatically.
 ## Selection, cache, and explicit revisions
 
 The actual default model repository is **`xvesco/zf_cht_cell_counter`**. Owner and
-repository overrides are `ZF_CHT_HF_OWNER` and `ZF_CHT_HF_REPO`. The default
-revision is the commit recorded in `config/model_setup.py`:
-`7342210a59633f2942931a05416d2b1f4f2272c1`.
+repository overrides are `ZF_CHT_HF_OWNER` and `ZF_CHT_HF_REPO`.
 Override it explicitly before running either inference or pretrained fine-tuning:
 
 ```bash
@@ -27,8 +25,7 @@ files while Hub downloads succeed.
 
 The standard cache is normally `~/.cache/huggingface/hub`; use Hugging Face's
 `HF_HOME` or `HF_HUB_CACHE` to relocate it. This relocates the standard cache,
-not the model repository's layout. `HF_HUB_OFFLINE=1` reuses already cached
-files; every required metadata/checkpoint file must have been fetched first.
+not the model repository's layout.
 
 `--img_type` chooses `keyence`, `chem_screen`, or `combined`. Component overrides
 `--cht_img_type` / `--hspc_img_type` can choose supported pretrained families.
@@ -93,56 +90,3 @@ paths in new metadata even though the loader has a legacy basename fallback.
 `geometry.json` supplies `cht_final_dim`, `cutoff`, and `patch_height` values
 used to route and patch images. Values must be copied from the corresponding
 training configuration, not reconstructed from documentation.
-
-## Private local fallbacks
-
-Create `src/zf_cht_cell_counter/config/local_paths.py` on each machine that needs
-fallbacks (beside the installed `model_setup.py` if running an installed copy).
-This file is ignored by Git and is not distributed to other machines. It defines
-`LOCAL_FILES`, mapping exact Hub filenames to existing local files:
-
-```python
-LOCAL_FILES = {
-    "models/keyence/geometry.json": "/your/local/geometry.json",
-    # Add model JSON and checkpoint entries using their exact Hub paths.
-}
-```
-
-All machine-specific model paths belong in this script. Model assets under
-`models/` and `local_models/`, and `.pth`/`.pt` files, are ignored too. Git ignore
-rules do not remove previously tracked files or erase history; check with
-`git ls-files '*.pth' '*.pt' 'models/*'` and `git check-ignore -v
-src/zf_cht_cell_counter/config/local_paths.py`.
-
-The Hub and its normal cache are tried first for every pretrained file. A
-fallback prints the original failure and selected local path to stderr. Missing mappings preserve
-the original Hub error. Map checkpoints as well as metadata: a local JSON alone
-is insufficient. Keep the local files from the same release as the pinned Hub
-revision. Self-trained explicit local inputs continue to load directly.
-
-## Diagnosing repository and file errors
-
-This is a public **model** repository at
-<https://huggingface.co/xvesco/zf_cht_cell_counter/tree/main>.
-Use the model API (not the dataset API) and inspect filenames at the pinned
-revision, not just the current main branch:
-
-```python
-from huggingface_hub import HfApi, hf_hub_download
-repo = "xvesco/zf_cht_cell_counter"
-revision = "7342210a59633f2942931a05416d2b1f4f2272c1"
-print(HfApi().list_repo_files(repo, revision=revision, token=False))
-print(hf_hub_download(repo, "models/keyence/geometry.json",
-                      revision=revision, token=False))
-```
-
-A missing repo can mean the owner/name or repo type is wrong; a missing entry
-means the exact case-sensitive filename is absent; a missing revision means the
-selected commit is unavailable. Check `ZF_CHT_HF_OWNER`, `ZF_CHT_HF_REPO`, and
-`ZF_CHT_HF_REVISION` in the process environment, since they override defaults.
-For a public repo, `token=False` tests access without a cached login. Capture the
-full exception and failing URL before adding credentials or clearing caches.
-
-The Keyence HSPC JSON currently has a historical `tail` filename, but its
-`best_model_path` points to the HSPC checkpoint dated 04102026. If you rename it
-on the Hub later, update the code path and pinned commit together.
