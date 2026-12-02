@@ -5,8 +5,14 @@ import json
 import os
 import runpy
 import sys
+from huggingface_hub import __version__ as hub_version
 from huggingface_hub.errors import HfHubHTTPError, LocalEntryNotFoundError, OfflineModeIsEnabled
-from requests.exceptions import RequestException
+
+# The Hub switched HTTP clients in 1.0. Import the transport it actually uses.
+if hub_version.startswith("0."):
+    from requests.exceptions import RequestException as HubRequestError
+else:
+    from httpx import RequestError as HubRequestError
 
 KEYENCE_GLOBAL_DEFAULT = {
   "manifest_hspc": "models/keyence/geometry.json",
@@ -342,7 +348,7 @@ def get_cached_file(
             token=False if (hf_id, hf_repo) == (PUBLIC_HF_OWNER, PUBLIC_HF_REPO) else None,
             revision=revision if revision is not None else HF_REVISION_DEFAULT,
         ))
-    except (HfHubHTTPError, LocalEntryNotFoundError, OfflineModeIsEnabled, RequestException) as error:
+    except (HfHubHTTPError, LocalEntryNotFoundError, OfflineModeIsEnabled, HubRequestError) as error:
         return _fallback_file(p.as_posix(), error)
 
 from typing import Any, Dict

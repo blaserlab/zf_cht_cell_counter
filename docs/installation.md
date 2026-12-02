@@ -16,6 +16,18 @@ train_count --help
 zf_download_data --help
 ```
 
+From a downloaded or cloned source tree, install from its root directory:
+
+```bash
+python -m pip install .
+python -m pip check
+```
+
+The counter supports NumPy 1.26.4 and 2.x, and Hugging Face Hub from 0.31.4
+through 1.x. PyArrow is optional. If pandas reports `_ARRAY_API not found`
+while importing an existing PyArrow installation with NumPy 2, include
+`'pyarrow>=16'` in the install command to get a compatible build.
+
 For an explicitly CPU-only installation, install a matching PyTorch pair first:
 
 ```bash

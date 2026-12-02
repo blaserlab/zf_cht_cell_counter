@@ -143,6 +143,25 @@ class ModelFileResolutionTests(unittest.TestCase):
             self.assertEqual([call.kwargs["filename"] for call in download.call_args_list],
                              ["models/test/model.json", "models/test/weights.pth"])
 
+    def test_transport_timeout_falls_back_but_invalid_input_propagates(self):
+        from huggingface_hub import __version__ as hub_version
+        if hub_version.startswith("0."):
+            from requests.exceptions import ReadTimeout
+        else:
+            from httpx import ReadTimeout
+
+        with tempfile.TemporaryDirectory() as tmp:
+            local = Path(tmp) / "model.json"
+            local.write_text("{}")
+            with patch("zf_cht_cell_counter.config.model_setup._local_files",
+                       return_value={"model.json": local}), patch("huggingface_hub.hf_hub_download") as download:
+                download.side_effect = ReadTimeout("timed out")
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(get_cached_file("model.json", hf_id="owner", hf_repo="repo"), local)
+                download.side_effect = ValueError("invalid revision")
+                with self.assertRaisesRegex(ValueError, "invalid revision"):
+                    get_cached_file("model.json", hf_id="owner", hf_repo="repo")
+
     def test_model_json_uses_sibling_checkpoint(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
