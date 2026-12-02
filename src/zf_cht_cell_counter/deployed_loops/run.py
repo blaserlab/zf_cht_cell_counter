@@ -588,6 +588,7 @@ def run_unet(model_path,
         out_path=os.path.join(output_path, "infer_record_run_unet.json"),
     )
     
+@torch.inference_mode()
 def run_split_cht_unet(
     root_dir,
     small_model_path,

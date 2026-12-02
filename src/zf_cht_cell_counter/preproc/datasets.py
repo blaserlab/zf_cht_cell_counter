@@ -177,8 +177,6 @@ class InferenceDataset(Dataset):
 
         self.exclude_rootnames = exclude_rootnames
         
-        if self.nd2_chan is not None and self.nd2_rgb_index is not None: ## load in nd2 if needed 
-            nd2 = _require_nd2() ## fail fast if needed
             
         self.image_paths = self._collect_image_paths()
         if not self.image_paths:
@@ -369,8 +367,6 @@ class TailDataset(Dataset):
         self._debug_weightmap_max = int(os.getenv("ZF_DEBUG_WEIGHTMAP_MAX", "8"))
         self.require_hspc_weightmap = os.getenv("ZF_REQUIRE_HSPC_WEIGHTMAP", "0").strip().lower() in {"1", "true", "yes", "y"}
         
-        if self.nd2_chan is not None and self.nd2_rgb_index is not None: ## load in nd2 if needed 
-            nd2 = _require_nd2() ## fail fast if needed
 
         # proccess directory to find input and mask file pairs
         self.file_pairs = self._find_file_pairs()

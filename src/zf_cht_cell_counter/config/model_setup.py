@@ -28,8 +28,10 @@ COMBINED_GLOBAL_DEFAULT = {
   "model_hspc": "models/combined/hspc/best_Unet_hspc_pick_red_normalize_original_04152026.json"
 }
 
-HF_ID_DEFAULT = os.getenv("ZF_CHT_HF_OWNER", "xvesco")
-HF_REPO_DEFAULT = os.getenv("ZF_CHT_HF_REPO", "zf_cht_cell_counter")
+PUBLIC_HF_OWNER = "xvesco"
+PUBLIC_HF_REPO = "zf_cht_cell_counter"
+HF_ID_DEFAULT = os.getenv("ZF_CHT_HF_OWNER", PUBLIC_HF_OWNER)
+HF_REPO_DEFAULT = os.getenv("ZF_CHT_HF_REPO", PUBLIC_HF_REPO)
 HF_REVISION_DEFAULT = os.getenv("ZF_CHT_HF_REVISION", "7342210a59633f2942931a05416d2b1f4f2272c1")
 
 
@@ -337,6 +339,7 @@ def get_cached_file(
     try:
         return Path(hf_hub_download(
             repo_id=f"{hf_id}/{hf_repo}", filename=p.as_posix(),
+            token=False if (hf_id, hf_repo) == (PUBLIC_HF_OWNER, PUBLIC_HF_REPO) else None,
             revision=revision if revision is not None else HF_REVISION_DEFAULT,
         ))
     except (HfHubHTTPError, LocalEntryNotFoundError, OfflineModeIsEnabled, RequestException) as error:

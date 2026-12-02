@@ -44,7 +44,7 @@ class ModelFileResolutionTests(unittest.TestCase):
                 for filename in paths.values():
                     models.get_cached_file(filename, hf_id=models.HF_ID_DEFAULT, hf_repo=models.HF_REPO_DEFAULT)
                     hub.hf_hub_download.assert_called_with(
-                        repo_id="xvesco/zf_cht_cell_counter", filename=filename, revision=revision,
+                        repo_id="xvesco/zf_cht_cell_counter", filename=filename, revision=revision, token=False,
                     )
 
     def test_no_local_mirror_uses_hugging_face_cache(self):
@@ -91,6 +91,7 @@ class ModelFileResolutionTests(unittest.TestCase):
             [
                 {
                     "repo_id": "owner/repo",
+                    "token": None,
                     "filename": "models/keyence/model.json",
                     "revision": "abc123",
                 }

@@ -463,6 +463,12 @@ def cli(args: argparse.Namespace) -> int:
       
     date_mm_dd_yyyy = datetime.now().strftime("%m_%d_%Y")
 
+    tf_dict, parse_var_df, tf_df, config_df = resolve_image_selection(args, img_dir, inf_dir)
+    input_count = len(_collect_model_input_paths(inf_dir))
+    if not input_count and args.benchmark_stages != "hspc":
+        raise ValueError(f"No input images selected from {img_dir}. For ordinary folders, "
+                         "point --img_dir directly at the images; subdirectories are not searched.")
+
     cfg = load_pipeline_cfg(args)
     
     shared_rgb_override = args.rgb_to_grey_override
@@ -538,7 +544,6 @@ def cli(args: argparse.Namespace) -> int:
     run_cht_stage = benchmark_stage in {'all', 'cht'}
     run_hspc_stage = benchmark_stage in {'all', 'hspc'}
     
-    tf_dict, parse_var_df, tf_df, config_df = resolve_image_selection(args, img_dir, inf_dir)
     if run_cht_stage and not args.keep_existing_cht_masks:
         removed_masks = clear_existing_cht_masks(inf_dir)
         if removed_masks > 0:
@@ -554,7 +559,6 @@ def cli(args: argparse.Namespace) -> int:
     benchmark_cfg = InferenceBenchmarkConfig(warmup_runs=0, repeat_runs=1)
     
     # run CHT segmentation
-    input_count = len(_collect_model_input_paths(inf_dir))
     if run_cht_stage and args.benchmark_compute:
         row, _ = benchmark_inference_callable(
             run_fn=lambda: run_cht_inference_cfg(args=args, inf_dir=inf_dir, cfg=cfg, rt=rt),

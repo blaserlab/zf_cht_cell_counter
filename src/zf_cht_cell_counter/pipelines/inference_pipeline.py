@@ -1,4 +1,5 @@
 import argparse
+import filecmp
 import os
 import sys
 import json
@@ -8,6 +9,8 @@ from pathlib import Path
 from typing import Any, Optional, Tuple, Dict, Iterable, Union, List
 
   ## loading in all functions to complete pipeline
+from zf_cht_cell_counter.data.package import GROUPS, IMAGE_EXTENSIONS, ROOT
+from zf_cht_cell_counter.utils.input_rules import is_blocked_model_input_name
 from zf_cht_cell_counter.preproc.splitting import png_train_test_part
 from zf_cht_cell_counter.postproc.assemble import (
     assemble_probs_per_dir,
@@ -46,6 +49,41 @@ def clear_existing_cht_masks(root_dir: Path) -> int:
                 p.unlink()
                 removed += 1
     return removed
+
+def packaged_example_inputs(img_dir: Path, family: str, inf_dir: Path) -> list[Path]:
+    """Select originals only from the published example folders for this model."""
+    groups = {
+        "keyence": ("keyence",),
+        "chem_screen": ("chem_screen", "chem_screen_large_files"),
+        "combined": ("keyence", "chem_screen", "chem_screen_large_files"),
+    }
+    if family not in groups:
+        raise ValueError("For a self-trained model, point --img_dir directly at your images.")
+    folders = [img_dir / GROUPS[group] / "example" for group in groups[family]]
+    if inf_dir == img_dir or any(inf_dir.is_relative_to(d) or d.is_relative_to(inf_dir) for d in folders):
+        raise ValueError("Use a separate --inf_dir outside the example input folders.")
+    selected = {}
+    for folder in folders:
+        for path in sorted(folder.rglob("*")):
+            if path.suffix.lower() not in IMAGE_EXTENSIONS or is_blocked_model_input_name(path.name) or not path.is_file():
+                continue
+            key = path.stem.casefold()
+            if key in selected:
+                raise ValueError(f"Duplicate example image stem: {selected[key]} and {path}. "
+                                 "Run these example folders separately.")
+            selected[key] = path
+    if not selected:
+        raise ValueError(f"No {family} examples found. Expected images under: "
+                         + ", ".join(str(d) for d in folders))
+    for existing in map(Path, _collect_model_input_paths(inf_dir)):
+        source = selected.get(existing.stem.casefold())
+        if source is None or source.name != existing.name or not filecmp.cmp(source, existing, shallow=False):
+            raise ValueError(f"Output already contains a different input image: {existing}. "
+                             "Choose a new --inf_dir.")
+    print(f"Using {len(selected)} {family} example images from "
+          + ", ".join(str(d.relative_to(img_dir)) for d in folders if d.is_dir()))
+    return list(selected.values())
+
 
 def resolve_image_selection(args, img_dir: Path, inf_dir: Path):
     ## default as None for functions
@@ -99,7 +137,12 @@ def resolve_image_selection(args, img_dir: Path, inf_dir: Path):
     else:
         if not img_dir.exists() or not img_dir.is_dir():
             raise FileNotFoundError(f"The provided path '{img_dir}' is not a valid directory.")
-        copy_new_dir(img_dir, inf_dir, needed_exts=needed_exts, tf_dict=tf_dict)
+        if img_dir.name == ROOT and tf_dict is None and not _collect_model_input_paths(img_dir):
+            examples = packaged_example_inputs(img_dir, args.img_type, inf_dir)
+            selection = pd.DataFrame({"file_full": examples, "useable": True})
+            copy_new_dir_filewise(selection, inf_dir, needed_exts=needed_exts)
+        else:
+            copy_new_dir(img_dir, inf_dir, needed_exts=needed_exts, tf_dict=tf_dict)
 
     return tf_dict, parse_var_df, tf_df, config_df
 
@@ -326,7 +369,9 @@ def run_hspc_splits(*,
         str(getattr(args, "img_type", "")).strip().lower() == "combined"
         and (root_patches_dir.is_dir() or root_patches_dir.is_symlink())
     )
-    if root_patch_inputs or force_root_patches:
+    if "prepared_patch_jobs" in rt:
+        split_jobs = rt["prepared_patch_jobs"]
+    elif root_patch_inputs or force_root_patches:
         # Patch-only datasets, such as combined HSPC validation patches, do not
         # have CHT-derived small/large split directories. Use root-level patches
         # directly even when the loaded model config has split CHT metadata.

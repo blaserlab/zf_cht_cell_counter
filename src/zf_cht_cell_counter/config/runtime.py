@@ -73,7 +73,7 @@ def build_patches_for_splits(
             if not dst.exists():
                 shutil.copy2(mask_path, dst)
     
-    adj_cfd = rt["adj_cht_final_dim"]
+    adj_cfd = cfg.geometry.cht_final_dim if auto_geometry_from_dir_proc else rt["adj_cht_final_dim"]
     if cfg.split_small_dir and cfg.split_large_dir and isinstance(adj_cfd, dict):
         jobs = [
             (
@@ -105,10 +105,14 @@ def build_patches_for_splits(
 
     
     roi_dfs = []
+    prepared_patch_jobs = []
     for split_name, split_key, final_dim in jobs:
 
         patch_height_arg = None if auto_geometry_from_dir_proc else int(rt["adj_patch_height"])      
         root = inf_dir if split_name == "" else (inf_dir / split_name)
+        if split_name and (not root.is_dir() or not _collect_model_input_paths(root)):
+            print(f"Skipping empty CHT size group: {split_name}")
+            continue
         patch_height_used, cht_final_dim_used, roi_df = dir_image_proc_cht(
             root_dir=root,
             cht_train_dir=root / "crop_and_rotated",
@@ -139,6 +143,7 @@ def build_patches_for_splits(
             hspc_nd2_chan=getattr(args, "hspc_nd2_chan", None),    
         )
 
+        prepared_patch_jobs.append((split_name, int(cht_final_dim_used) if final_dim is None else final_dim))
         patch_height_by_split[split_name or "root"] = int(patch_height_used)
         post_proc_rescale_by_split[split_name or "root"] = (
             int(patch_height_used) if int(patch_height_used) != base_ph else None
@@ -146,7 +151,10 @@ def build_patches_for_splits(
         cht_final_dim_by_split[split_key] = int(cht_final_dim_used)
         roi_dfs.append(roi_df)
         
-    if auto_geometry_from_dir_proc and patch_height_by_split:
+    if not prepared_patch_jobs:
+        raise ValueError(f"No input images in any CHT size group under {inf_dir}")
+    rt["prepared_patch_jobs"] = prepared_patch_jobs
+    if auto_geometry_from_dir_proc:
         rt["adj_patch_height_by_split"] = patch_height_by_split
         rt["hspc_post_proc_rescale_by_split"] = post_proc_rescale_by_split
         rt["adj_patch_height"] = max(patch_height_by_split.values())

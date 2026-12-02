@@ -1,0 +1,370 @@
+diff --git a/README.md b/README.md
+index b600fb6..9f7614e 100644
+--- a/README.md
++++ b/README.md
+@@ -27,7 +27,7 @@ Place your own images in one folder; input collection does not search
+ subdirectories. Annotations are not required for ordinary counting.
+ Check the [image formats and channel settings](docs/image_formats.md)
+ before running. Internet access is needed on the first run to download
+-pretrained models.
++pretrained models. The public model weights download anonymously, including on machines with an expired Hugging Face login.
+ 
+ ```bash
+ run_count \
+@@ -64,6 +64,21 @@ run_count --img_dir ./data/zf_cht_cell_counter_dataset/keyence/example \
+   --img_type keyence --mode full --inf_dir ./results/keyence --batch_size 1
+ ```
+ 
++If you received the examples ZIP with the review materials, extract it and run
++the following command from the directory containing `zf_cht_cell_counter_dataset/`:
++
++```bash
++run_count --img_dir ./zf_cht_cell_counter_dataset --img_type combined --mode full \
++  --inf_dir ./results/combined --batch_size 1
++```
++
++At this archive root, the combined model selects the Keyence, Opera Phenix,
++and large Opera Phenix `example/` folders. It leaves training splits and the
++external UW images out of the run. A direct image folder also works, including
++one containing only a single image size. Install the `nd2` extra when processing
++an actual ND2 file. To use the manuscript CHT preprocessing settings, add
++`--cht_preprocessing_backend cv2_roi_local`.
++
+ The downloader displays the size and asks before downloading. For automation,
+ add `--yes`. One examples ZIP copies two complete triplets per source group,
+ preferentially from validation, then test, then train. It does not define new splits.
+diff --git a/docs/model_repository.md b/docs/model_repository.md
+index 5c803c0..848d1b0 100644
+--- a/docs/model_repository.md
++++ b/docs/model_repository.md
+@@ -8,7 +8,7 @@ external to the installed package and is reused automatically.
+ ## Selection, cache, and explicit revisions
+ 
+ The actual default model repository is **`xvesco/zf_cht_cell_counter`**. Owner and
+-repository overrides are `ZF_CHT_HF_OWNER` and `ZF_CHT_HF_REPO`.
++repository overrides are `ZF_CHT_HF_OWNER` and `ZF_CHT_HF_REPO`. The public repository downloads anonymously. Custom repositories use the standard Hugging Face credentials.
+ Override it explicitly before running either inference or pretrained fine-tuning:
+ 
+ ```bash
+diff --git a/src/zf_cht_cell_counter/cli/run_count.py b/src/zf_cht_cell_counter/cli/run_count.py
+index ac6e906..75ea585 100644
+--- a/src/zf_cht_cell_counter/cli/run_count.py
++++ b/src/zf_cht_cell_counter/cli/run_count.py
+@@ -463,6 +463,12 @@ def cli(args: argparse.Namespace) -> int:
+       
+     date_mm_dd_yyyy = datetime.now().strftime("%m_%d_%Y")
+ 
++    tf_dict, parse_var_df, tf_df, config_df = resolve_image_selection(args, img_dir, inf_dir)
++    input_count = len(_collect_model_input_paths(inf_dir))
++    if not input_count and args.benchmark_stages != "hspc":
++        raise ValueError(f"No input images selected from {img_dir}. For ordinary folders, "
++                         "point --img_dir directly at the images; subdirectories are not searched.")
++
+     cfg = load_pipeline_cfg(args)
+     
+     shared_rgb_override = args.rgb_to_grey_override
+@@ -538,7 +544,6 @@ def cli(args: argparse.Namespace) -> int:
+     run_cht_stage = benchmark_stage in {'all', 'cht'}
+     run_hspc_stage = benchmark_stage in {'all', 'hspc'}
+     
+-    tf_dict, parse_var_df, tf_df, config_df = resolve_image_selection(args, img_dir, inf_dir)
+     if run_cht_stage and not args.keep_existing_cht_masks:
+         removed_masks = clear_existing_cht_masks(inf_dir)
+         if removed_masks > 0:
+@@ -554,7 +559,6 @@ def cli(args: argparse.Namespace) -> int:
+     benchmark_cfg = InferenceBenchmarkConfig(warmup_runs=0, repeat_runs=1)
+     
+     # run CHT segmentation
+-    input_count = len(_collect_model_input_paths(inf_dir))
+     if run_cht_stage and args.benchmark_compute:
+         row, _ = benchmark_inference_callable(
+             run_fn=lambda: run_cht_inference_cfg(args=args, inf_dir=inf_dir, cfg=cfg, rt=rt),
+diff --git a/src/zf_cht_cell_counter/config/model_setup.py b/src/zf_cht_cell_counter/config/model_setup.py
+index 3574611..ae8c571 100644
+--- a/src/zf_cht_cell_counter/config/model_setup.py
++++ b/src/zf_cht_cell_counter/config/model_setup.py
+@@ -28,8 +28,10 @@ COMBINED_GLOBAL_DEFAULT = {
+   "model_hspc": "models/combined/hspc/best_Unet_hspc_pick_red_normalize_original_04152026.json"
+ }
+ 
+-HF_ID_DEFAULT = os.getenv("ZF_CHT_HF_OWNER", "xvesco")
+-HF_REPO_DEFAULT = os.getenv("ZF_CHT_HF_REPO", "zf_cht_cell_counter")
++PUBLIC_HF_OWNER = "xvesco"
++PUBLIC_HF_REPO = "zf_cht_cell_counter"
++HF_ID_DEFAULT = os.getenv("ZF_CHT_HF_OWNER", PUBLIC_HF_OWNER)
++HF_REPO_DEFAULT = os.getenv("ZF_CHT_HF_REPO", PUBLIC_HF_REPO)
+ HF_REVISION_DEFAULT = os.getenv("ZF_CHT_HF_REVISION", "7342210a59633f2942931a05416d2b1f4f2272c1")
+ 
+ 
+@@ -337,6 +339,7 @@ def get_cached_file(
+     try:
+         return Path(hf_hub_download(
+             repo_id=f"{hf_id}/{hf_repo}", filename=p.as_posix(),
++            token=False if (hf_id, hf_repo) == (PUBLIC_HF_OWNER, PUBLIC_HF_REPO) else None,
+             revision=revision if revision is not None else HF_REVISION_DEFAULT,
+         ))
+     except (HfHubHTTPError, LocalEntryNotFoundError, OfflineModeIsEnabled, RequestException) as error:
+diff --git a/src/zf_cht_cell_counter/config/runtime.py b/src/zf_cht_cell_counter/config/runtime.py
+index 77df851..154d481 100644
+--- a/src/zf_cht_cell_counter/config/runtime.py
++++ b/src/zf_cht_cell_counter/config/runtime.py
+@@ -73,7 +73,7 @@ def build_patches_for_splits(
+             if not dst.exists():
+                 shutil.copy2(mask_path, dst)
+     
+-    adj_cfd = rt["adj_cht_final_dim"]
++    adj_cfd = cfg.geometry.cht_final_dim if auto_geometry_from_dir_proc else rt["adj_cht_final_dim"]
+     if cfg.split_small_dir and cfg.split_large_dir and isinstance(adj_cfd, dict):
+         jobs = [
+             (
+@@ -105,10 +105,14 @@ def build_patches_for_splits(
+ 
+     
+     roi_dfs = []
++    prepared_patch_jobs = []
+     for split_name, split_key, final_dim in jobs:
+ 
+         patch_height_arg = None if auto_geometry_from_dir_proc else int(rt["adj_patch_height"])      
+         root = inf_dir if split_name == "" else (inf_dir / split_name)
++        if split_name and (not root.is_dir() or not _collect_model_input_paths(root)):
++            print(f"Skipping empty CHT size group: {split_name}")
++            continue
+         patch_height_used, cht_final_dim_used, roi_df = dir_image_proc_cht(
+             root_dir=root,
+             cht_train_dir=root / "crop_and_rotated",
+@@ -139,6 +143,7 @@ def build_patches_for_splits(
+             hspc_nd2_chan=getattr(args, "hspc_nd2_chan", None),    
+         )
+ 
++        prepared_patch_jobs.append((split_name, int(cht_final_dim_used) if final_dim is None else final_dim))
+         patch_height_by_split[split_name or "root"] = int(patch_height_used)
+         post_proc_rescale_by_split[split_name or "root"] = (
+             int(patch_height_used) if int(patch_height_used) != base_ph else None
+@@ -146,7 +151,10 @@ def build_patches_for_splits(
+         cht_final_dim_by_split[split_key] = int(cht_final_dim_used)
+         roi_dfs.append(roi_df)
+         
+-    if auto_geometry_from_dir_proc and patch_height_by_split:
++    if not prepared_patch_jobs:
++        raise ValueError(f"No input images in any CHT size group under {inf_dir}")
++    rt["prepared_patch_jobs"] = prepared_patch_jobs
++    if auto_geometry_from_dir_proc:
+         rt["adj_patch_height_by_split"] = patch_height_by_split
+         rt["hspc_post_proc_rescale_by_split"] = post_proc_rescale_by_split
+         rt["adj_patch_height"] = max(patch_height_by_split.values())
+diff --git a/src/zf_cht_cell_counter/deployed_loops/run.py b/src/zf_cht_cell_counter/deployed_loops/run.py
+index c3d1bc1..9d32293 100644
+--- a/src/zf_cht_cell_counter/deployed_loops/run.py
++++ b/src/zf_cht_cell_counter/deployed_loops/run.py
+@@ -588,6 +588,7 @@ def run_unet(model_path,
+         out_path=os.path.join(output_path, "infer_record_run_unet.json"),
+     )
+     
++@torch.inference_mode()
+ def run_split_cht_unet(
+     root_dir,
+     small_model_path,
+diff --git a/src/zf_cht_cell_counter/pipelines/inference_pipeline.py b/src/zf_cht_cell_counter/pipelines/inference_pipeline.py
+index e21872e..3b3ddd3 100644
+--- a/src/zf_cht_cell_counter/pipelines/inference_pipeline.py
++++ b/src/zf_cht_cell_counter/pipelines/inference_pipeline.py
+@@ -1,4 +1,5 @@
+ import argparse
++import filecmp
+ import os
+ import sys
+ import json
+@@ -8,6 +9,8 @@ from pathlib import Path
+ from typing import Any, Optional, Tuple, Dict, Iterable, Union, List
+ 
+   ## loading in all functions to complete pipeline
++from zf_cht_cell_counter.data.package import GROUPS, IMAGE_EXTENSIONS, ROOT
++from zf_cht_cell_counter.utils.input_rules import is_blocked_model_input_name
+ from zf_cht_cell_counter.preproc.splitting import png_train_test_part
+ from zf_cht_cell_counter.postproc.assemble import (
+     assemble_probs_per_dir,
+@@ -47,6 +50,41 @@ def clear_existing_cht_masks(root_dir: Path) -> int:
+                 removed += 1
+     return removed
+ 
++def packaged_example_inputs(img_dir: Path, family: str, inf_dir: Path) -> list[Path]:
++    """Select originals only from the published example folders for this model."""
++    groups = {
++        "keyence": ("keyence",),
++        "chem_screen": ("chem_screen", "chem_screen_large_files"),
++        "combined": ("keyence", "chem_screen", "chem_screen_large_files"),
++    }
++    if family not in groups:
++        raise ValueError("For a self-trained model, point --img_dir directly at your images.")
++    folders = [img_dir / GROUPS[group] / "example" for group in groups[family]]
++    if inf_dir == img_dir or any(inf_dir.is_relative_to(d) or d.is_relative_to(inf_dir) for d in folders):
++        raise ValueError("Use a separate --inf_dir outside the example input folders.")
++    selected = {}
++    for folder in folders:
++        for path in sorted(folder.rglob("*")):
++            if path.suffix.lower() not in IMAGE_EXTENSIONS or is_blocked_model_input_name(path.name) or not path.is_file():
++                continue
++            key = path.stem.casefold()
++            if key in selected:
++                raise ValueError(f"Duplicate example image stem: {selected[key]} and {path}. "
++                                 "Run these example folders separately.")
++            selected[key] = path
++    if not selected:
++        raise ValueError(f"No {family} examples found. Expected images under: "
++                         + ", ".join(str(d) for d in folders))
++    for existing in map(Path, _collect_model_input_paths(inf_dir)):
++        source = selected.get(existing.stem.casefold())
++        if source is None or source.name != existing.name or not filecmp.cmp(source, existing, shallow=False):
++            raise ValueError(f"Output already contains a different input image: {existing}. "
++                             "Choose a new --inf_dir.")
++    print(f"Using {len(selected)} {family} example images from "
++          + ", ".join(str(d.relative_to(img_dir)) for d in folders if d.is_dir()))
++    return list(selected.values())
++
++
+ def resolve_image_selection(args, img_dir: Path, inf_dir: Path):
+     ## default as None for functions
+     parse_var_df = None
+@@ -99,7 +137,12 @@ def resolve_image_selection(args, img_dir: Path, inf_dir: Path):
+     else:
+         if not img_dir.exists() or not img_dir.is_dir():
+             raise FileNotFoundError(f"The provided path '{img_dir}' is not a valid directory.")
+-        copy_new_dir(img_dir, inf_dir, needed_exts=needed_exts, tf_dict=tf_dict)
++        if img_dir.name == ROOT and tf_dict is None and not _collect_model_input_paths(img_dir):
++            examples = packaged_example_inputs(img_dir, args.img_type, inf_dir)
++            selection = pd.DataFrame({"file_full": examples, "useable": True})
++            copy_new_dir_filewise(selection, inf_dir, needed_exts=needed_exts)
++        else:
++            copy_new_dir(img_dir, inf_dir, needed_exts=needed_exts, tf_dict=tf_dict)
+ 
+     return tf_dict, parse_var_df, tf_df, config_df
+ 
+@@ -326,7 +369,9 @@ def run_hspc_splits(*,
+         str(getattr(args, "img_type", "")).strip().lower() == "combined"
+         and (root_patches_dir.is_dir() or root_patches_dir.is_symlink())
+     )
+-    if root_patch_inputs or force_root_patches:
++    if "prepared_patch_jobs" in rt:
++        split_jobs = rt["prepared_patch_jobs"]
++    elif root_patch_inputs or force_root_patches:
+         # Patch-only datasets, such as combined HSPC validation patches, do not
+         # have CHT-derived small/large split directories. Use root-level patches
+         # directly even when the loaded model config has split CHT metadata.
+diff --git a/src/zf_cht_cell_counter/preproc/datasets.py b/src/zf_cht_cell_counter/preproc/datasets.py
+index e24ac71..e2f26fa 100644
+--- a/src/zf_cht_cell_counter/preproc/datasets.py
++++ b/src/zf_cht_cell_counter/preproc/datasets.py
+@@ -177,8 +177,6 @@ class InferenceDataset(Dataset):
+ 
+         self.exclude_rootnames = exclude_rootnames
+         
+-        if self.nd2_chan is not None and self.nd2_rgb_index is not None: ## load in nd2 if needed 
+-            nd2 = _require_nd2() ## fail fast if needed
+             
+         self.image_paths = self._collect_image_paths()
+         if not self.image_paths:
+@@ -369,8 +367,6 @@ class TailDataset(Dataset):
+         self._debug_weightmap_max = int(os.getenv("ZF_DEBUG_WEIGHTMAP_MAX", "8"))
+         self.require_hspc_weightmap = os.getenv("ZF_REQUIRE_HSPC_WEIGHTMAP", "0").strip().lower() in {"1", "true", "yes", "y"}
+         
+-        if self.nd2_chan is not None and self.nd2_rgb_index is not None: ## load in nd2 if needed 
+-            nd2 = _require_nd2() ## fail fast if needed
+ 
+         # proccess directory to find input and mask file pairs
+         self.file_pairs = self._find_file_pairs()
+diff --git a/tests/test_model_setup.py b/tests/test_model_setup.py
+index 88a89e0..ea764f5 100644
+--- a/tests/test_model_setup.py
++++ b/tests/test_model_setup.py
+@@ -44,7 +44,7 @@ class ModelFileResolutionTests(unittest.TestCase):
+                 for filename in paths.values():
+                     models.get_cached_file(filename, hf_id=models.HF_ID_DEFAULT, hf_repo=models.HF_REPO_DEFAULT)
+                     hub.hf_hub_download.assert_called_with(
+-                        repo_id="xvesco/zf_cht_cell_counter", filename=filename, revision=revision,
++                        repo_id="xvesco/zf_cht_cell_counter", filename=filename, revision=revision, token=False,
+                     )
+ 
+     def test_no_local_mirror_uses_hugging_face_cache(self):
+@@ -91,6 +91,7 @@ class ModelFileResolutionTests(unittest.TestCase):
+             [
+                 {
+                     "repo_id": "owner/repo",
++                    "token": None,
+                     "filename": "models/keyence/model.json",
+                     "revision": "abc123",
+                 }
+diff --git a/tests/test_reviewer_inference.py b/tests/test_reviewer_inference.py
+new file mode 100644
+index 0000000..267db63
+--- /dev/null
++++ b/tests/test_reviewer_inference.py
+@@ -0,0 +1,69 @@
++import tempfile
++import unittest
++from pathlib import Path
++from types import SimpleNamespace
++from unittest.mock import patch
++
++import pandas as pd
++from PIL import Image
++
++from zf_cht_cell_counter.config.runtime import build_patches_for_splits
++from zf_cht_cell_counter.pipelines.inference_pipeline import packaged_example_inputs, run_hspc_splits
++from zf_cht_cell_counter.preproc.datasets import InferenceDataset
++
++
++class ReviewerInferenceTests(unittest.TestCase):
++    def setUp(self):
++        temp = tempfile.TemporaryDirectory()
++        self.addCleanup(temp.cleanup)
++        self.root = Path(temp.name) / "zf_cht_cell_counter_dataset"
++        self.output = Path(temp.name) / "counts"
++        self.output.mkdir()
++
++    def image(self, path):
++        path.parent.mkdir(parents=True, exist_ok=True)
++        Image.new("L", (16, 16)).save(path)
++        return path
++
++    def test_packaged_examples_match_model_and_exclude_other_splits(self):
++        small = self.image(self.root / "keyence/example/a.png")
++        medium = self.image(self.root / "chem_screen/example/nested/b.png")
++        large = self.image(self.root / "chem_screen/large_imgs/example/c.png")
++        self.image(self.root / "keyence/validation/held_out.png")
++        self.image(self.root / "uw_images/example/external.png")
++        self.image(small.with_name("a_mask.png"))
++        self.assertEqual(packaged_example_inputs(self.root, "chem_screen", self.output), [medium, large])
++        self.assertEqual(packaged_example_inputs(self.root, "combined", self.output), [small, medium, large])
++        self.image(self.root / "chem_screen/example/a.png")
++        with self.assertRaisesRegex(ValueError, "Duplicate example image stem"):
++            packaged_example_inputs(self.root, "combined", self.output)
++
++    def test_png_reader_does_not_import_optional_nd2(self):
++        self.image(self.output / "image.png")
++        with patch("zf_cht_cell_counter.preproc.datasets._require_nd2",
++                   side_effect=AssertionError("PNG must not request ND2")):
++            images = InferenceDataset(str(self.output), aug_type="original", cutoff_small=None,
++                                      cutoff_large=None, rgb_to_grey="pick_red",
++                                      nd2_chan="R", nd2_rgb_index="GR")
++            self.assertEqual(len(images), 1)
++            images[0]
++
++    def test_only_populated_size_group_enters_patching_and_counting(self):
++        self.image(self.output / "between/b.png")
++        (self.output / "small").mkdir()
++        model = SimpleNamespace(rgb_to_grey="pick_red", aug_type="original", patch_height=16)
++        cfg = SimpleNamespace(cht=model, hspc=model, cht_between=model, split_small_dir="small",
++                              split_between_dir="between", split_large_dir="large",
++                              geometry=SimpleNamespace(patch_height=16, cht_final_dim={"small": 32, "large": 64}))
++        rt = {"adj_patch_height": 16, "adj_cht_final_dim": cfg.geometry.cht_final_dim}
++        args = SimpleNamespace(auto_rescale_cell_area=None, img_type="combined")
++        with patch("zf_cht_cell_counter.config.runtime.dir_image_proc_cht",
++                   return_value=(16, 64, pd.DataFrame())) as crop:
++            build_patches_for_splits(args=args, inf_dir=self.output, cfg=cfg, rt=rt)
++        self.assertEqual(crop.call_count, 1)
++        self.assertEqual(crop.call_args.kwargs["root_dir"], self.output / "between")
++        with patch("zf_cht_cell_counter.pipelines.inference_pipeline.run_hspc_for_split",
++                   return_value=None) as count:
++            run_hspc_splits(args=args, inf_dir=self.output, cfg=cfg, rt=rt, roi_meta_df=None)
++        self.assertEqual(count.call_count, 1)
++        self.assertEqual(count.call_args.kwargs["split_name"], "between")

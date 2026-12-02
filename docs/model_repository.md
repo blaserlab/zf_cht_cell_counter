@@ -8,7 +8,7 @@ external to the installed package and is reused automatically.
 ## Selection, cache, and explicit revisions
 
 The actual default model repository is **`xvesco/zf_cht_cell_counter`**. Owner and
-repository overrides are `ZF_CHT_HF_OWNER` and `ZF_CHT_HF_REPO`.
+repository overrides are `ZF_CHT_HF_OWNER` and `ZF_CHT_HF_REPO`. The public repository downloads anonymously. Custom repositories use the standard Hugging Face credentials.
 Override it explicitly before running either inference or pretrained fine-tuning:
 
 ```bash

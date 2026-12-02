@@ -27,7 +27,7 @@ Place your own images in one folder; input collection does not search
 subdirectories. Annotations are not required for ordinary counting.
 Check the [image formats and channel settings](docs/image_formats.md)
 before running. Internet access is needed on the first run to download
-pretrained models.
+pretrained models. The public model weights download anonymously, including on machines with an expired Hugging Face login.
 
 ```bash
 run_count \
@@ -63,6 +63,21 @@ zf_download_data examples --destination ./data
 run_count --img_dir ./data/zf_cht_cell_counter_dataset/keyence/example \
   --img_type keyence --mode full --inf_dir ./results/keyence --batch_size 1
 ```
+
+If you received the examples ZIP with the review materials, extract it and run
+the following command from the directory containing `zf_cht_cell_counter_dataset/`:
+
+```bash
+run_count --img_dir ./zf_cht_cell_counter_dataset --img_type combined --mode full \
+  --inf_dir ./results/combined --batch_size 1
+```
+
+At this archive root, the combined model selects the Keyence, Opera Phenix,
+and large Opera Phenix `example/` folders. It leaves training splits and the
+external UW images out of the run. A direct image folder also works, including
+one containing only a single image size. Install the `nd2` extra when processing
+an actual ND2 file. To use the manuscript CHT preprocessing settings, add
+`--cht_preprocessing_backend cv2_roi_local`.
 
 The downloader displays the size and asks before downloading. For automation,
 add `--yes`. One examples ZIP copies two complete triplets per source group,
