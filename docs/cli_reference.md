@@ -123,3 +123,12 @@ Usage: `train_count [options]`. Run `train_count --help` for shell usage.
 | `--nd2_rgb_index` | GR | str (not parser-restricted) | Mapping from ND2 channel order -> RGB slots. String length should match the number of ND2 channels in the file. Default: 'GR' means ND2 ch0->Green, ch1->Red. |
 | `--f1_inst_seg_type` | fps | `fps`, `connected_comp` | Parsed but not forwarded to train/test calls by training_pipeline; currently has no effect. |
 
+## Interpretation notes
+
+- Positive batch sizes, worker counts, learning rates, and sensible split fractions are expected; the parsers do not validate all numeric bounds.
+- Training `perc_test` and `perc_val` are fractions for newly generated splits. Train updates weights; test evaluates during training; validation is held out for final evaluation.
+- A component channel, augmentation, or architecture fallback is not a pretrained metadata override. The separately named run_count `*_override` options are overrides.
+- Full-mode comparison options require the corresponding saved predictions and ground truth. `compare_inst_only` returns before model loading and uses existing stitched outputs.
+- `source_image_batch_size` and `patch_batch_size` fall back to `batch_size` when unset. `--no_patch_write_files` sets its underlying destination to false; the default is true.
+- `cht_gpu_mode` affects preprocessing. CPU/CUDA selection inside model inference is automatic.
+- For new microscopes or reporters, compare predicted counts with manual annotations on representative images.

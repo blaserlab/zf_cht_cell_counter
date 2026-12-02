@@ -12,7 +12,7 @@ Use Python 3.10 or newer in a virtual environment:
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install 'git+https://github.com/x-vesco/zf_cht_cell_counter.git'
+python -m pip install 'git+https://github.com/blaserlab/zf_cht_cell_counter.git'
 ```
 
 PyTorch uses CUDA when available and otherwise CPU. See
@@ -20,6 +20,35 @@ PyTorch uses CUDA when available and otherwise CPU. See
 local development, and tests. Dataset downloads are always explicit; installation
 does not download datasets or pretrained models, which are automatically downloaded
 from [Hugging Face](https://huggingface.co/xvesco/zf_cht_cell_counter).
+
+## Run the six reviewer images
+
+Download `sample_images.zip` from the manuscript review materials. In the directory
+where you saved the ZIP, run:
+
+```bash
+unzip sample_images.zip
+run_count --img_dir ./sample_images --img_type combined --mode full \
+  --cht_preprocessing_backend cv2_roi_local --batch_size 1 --inf_dir ./results/combined
+```
+
+The first run downloads the pretrained models from Hugging Face. The six PNGs
+can be processed on CPU with the base installation.
+
+Open `results/combined/combined_cellcounts_<date>.csv` and compare the
+`file` and `cell_count` columns. These are model predictions from a Linux CPU
+run at commit `e961114` with the command above. Counts matched on repeat runs.
+Cell-size summaries can vary because the algorithm samples starting points
+when splitting a cluster into individual cells.
+
+| File | Predicted HSPCs |
+| --- | ---: |
+| `B13_0.041152uM_ibrutinib_20x_11082024_red.png` | 33 |
+| `B5_08292025.png` | 21 |
+| `B7_1.111111uM_ibrutinib_20x_10122024_red.png` | 47 |
+| `E11_0.015432uM_gilteritinib_20x_11082024_red.png` | 42 |
+| `runx_mcherry_inX_mtd_72hpf_06242024_red_03.png` | 84 |
+| `runx_mcherry_inX_mtd_72hpf_06242024_red_05.png` | 22 |
 
 ## Count your own images
 
@@ -52,50 +81,6 @@ Inspect predicted masks and validate cell counts against manual annotations
 before analyzing a new dataset. See
 [counting workflows](docs/workflows.md#count-your-own-images) and
 [output files](docs/workflows.md#counting-stages-and-outputs) for details.
-
-## Download examples and count
-
-**Dataset release status:** the Zenodo DOI not created but the commands below become usable
-after Zenodo publication.
-
-```bash
-zf_download_data examples --destination ./data
-run_count --img_dir ./data/zf_cht_cell_counter_dataset/keyence/example \
-  --img_type keyence --mode full --inf_dir ./results/keyence --batch_size 1
-```
-
-If you received the examples ZIP with the review materials, extract it and run
-the following command from the directory containing `zf_cht_cell_counter_dataset/`:
-
-```bash
-run_count --img_dir ./zf_cht_cell_counter_dataset --img_type combined --mode full \
-  --inf_dir ./results/combined --batch_size 1
-```
-
-At this archive root, the combined model selects the Keyence, Opera Phenix,
-and large Opera Phenix `example/` folders. It leaves training splits and the
-external UW images out of the run. A direct image folder also works, including
-one containing only a single image size. Install the `nd2` extra when processing
-an actual ND2 file. To use the manuscript CHT preprocessing settings, add
-`--cht_preprocessing_backend cv2_roi_local`.
-
-The downloader displays the size and asks before downloading. For automation,
-add `--yes`. One examples ZIP copies two complete triplets per source group,
-preferentially from validation, then test, then train. It does not define new splits.
-
-```bash
-zf_download_data all --destination ./data
-```
-
-Both modes extract beneath `data/zf_cht_cell_counter_dataset/`: groups are
-`keyence`, `chem_screen`, `chem_screen/large_imgs`, and `uw_images`. Examples
-use `<group>/example/`; all-data uses `<group>/{train,test,validation}/` and
-does not download examples. See [exact paths and cache behavior](docs/datasets.md).
-
-Full counting writes CHT masks, HSPC patches/probabilities, stitched visualizations,
-and a dated `*_cellcounts_*.csv` under `--inf_dir`. Pretrained model metadata and
-checkpoints are fetched from Hugging Face and reused through its normal cache.
-Real example counts and expected-output tolerances still need maintainer verification.
 
 ## Annotate and fine-tune
 

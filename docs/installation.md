@@ -10,7 +10,7 @@ release testing. The dependency ranges are not an exact scientific reproduction 
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install 'git+https://github.com/x-vesco/zf_cht_cell_counter.git'
+python -m pip install 'git+https://github.com/blaserlab/zf_cht_cell_counter.git'
 run_count --help
 train_count --help
 zf_download_data --help
@@ -20,7 +20,7 @@ For an explicitly CPU-only installation, install a matching PyTorch pair first:
 
 ```bash
 python -m pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install 'git+https://github.com/x-vesco/zf_cht_cell_counter.git'
+python -m pip install 'git+https://github.com/blaserlab/zf_cht_cell_counter.git'
 ```
 
 For CUDA, use the matching torch/torchvision command from the official
@@ -54,7 +54,7 @@ and do not require ND2 or annotation GUI dependencies.
 ## Development
 
 ```bash
-git clone https://github.com/x-vesco/zf_cht_cell_counter.git
+git clone https://github.com/blaserlab/zf_cht_cell_counter.git
 cd zf_cht_cell_counter
 python -m pip install -e .
 python -m unittest discover -s tests -v

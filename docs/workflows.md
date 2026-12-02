@@ -1,16 +1,9 @@
 # Counting and training workflows
 
-## Try downloaded examples
+## Try the reviewer images
 
-After the dataset record is published:
-
-```bash
-zf_download_data examples --destination ./data
-run_count --img_dir ./data/zf_cht_cell_counter_dataset/keyence/example \
-  --img_type keyence --mode full --inf_dir ./results/keyence --batch_size 1
-run_count --img_dir ./data/zf_cht_cell_counter_dataset/chem_screen/example \
-  --img_type chem_screen --mode full --inf_dir ./results/chem_screen --batch_size 1
-```
+Use the [six-image walkthrough](../README.md#run-the-six-reviewer-images) for
+the input ZIP, counting command, and expected counts.
 
 ## Count your own images
 

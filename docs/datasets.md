@@ -32,6 +32,11 @@ are created by `all`. Empty splits have no files and need not create directories
 For example, ordinary Keyence examples are in
 `data/zf_cht_cell_counter_dataset/keyence/example/`; large chem-screen examples
 are in `data/zf_cht_cell_counter_dataset/chem_screen/large_imgs/example/`.
+To count the archive with the combined model, pass
+`data/zf_cht_cell_counter_dataset` as `--img_dir`. At that root, the program
+collects the Keyence, Opera Phenix, and large Opera Phenix example folders.
+For the manuscript settings, use `--cht_preprocessing_backend cv2_roi_local`.
+
 Nested source paths are retained. When selected examples have the same relative
 filename across splits, they get a split subdirectory beneath `example/`.
 
@@ -43,4 +48,7 @@ parsing JSON or loading/unpickling `_seg.npy`.
 
 Packaging copies only complete image/JSON/segmentation triplets. Incomplete
 triplets are skipped and reported locally; annotation contents are not validated.
-The original train/test/validation assignments are retained, and examples are copies.
+Each source group contributes up to two annotated examples, selected first from
+validation, then test, then train. Full-data archives retain the original splits.
+The six PNGs supplied with the manuscript are described in the
+[reviewer walkthrough](../README.md#run-the-six-reviewer-images).

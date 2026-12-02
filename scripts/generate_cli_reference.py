@@ -145,7 +145,7 @@ def render():
             "- Full-mode comparison options require the corresponding saved predictions and ground truth. `compare_inst_only` returns before model loading and uses existing stitched outputs.",
             "- `source_image_batch_size` and `patch_batch_size` fall back to `batch_size` when unset. `--no_patch_write_files` sets its underlying destination to false; the default is true.",
             "- `cht_gpu_mode` affects preprocessing. CPU/CUDA selection inside model inference is automatic.",
-            "- The documented recipes do not establish biological suitability for new microscopes/reporters. Resolve the [maintainer TODOs](maintainer_todos.md) before scientific claims.",
+            "- For new microscopes or reporters, compare predicted counts with manual annotations on representative images.",
             "",
         ]
     )

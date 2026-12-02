@@ -54,7 +54,7 @@ labelling = [
 nd2 = ["nd2>=0.10,<0.11"]
 
 [project.urls]
-Repository = "https://github.com/x-vesco/zf_cht_cell_counter.git"
+Repository = "https://github.com/blaserlab/zf_cht_cell_counter.git"
 
 [project.scripts]
 zf_package_data = "zf_cht_cell_counter.data.package:main"

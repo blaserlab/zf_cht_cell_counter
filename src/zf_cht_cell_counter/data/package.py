@@ -90,8 +90,7 @@ def select_examples(samples, report):
     selected = []
     priority = {"validation": 0, "test": 1, "train": 2}
     for group in GROUPS:
-        choices = sorted((s for s in samples
-                         if s["group"] == group and s["split"] == "validation"),
+        choices = sorted((s for s in samples if s["group"] == group),
                          key=lambda s: (priority[s["split"]], s["relative"]))[:2]
         if len(choices) < 2:
             report["short_examples"].append(f"{group}: {len(choices)}/2 complete examples")
