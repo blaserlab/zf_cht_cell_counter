@@ -34,7 +34,7 @@ COMBINED_GLOBAL_DEFAULT = {
   "model_hspc": "models/combined/hspc/best_Unet_hspc_pick_red_normalize_original_04152026.json"
 }
 
-PUBLIC_HF_OWNER = "xvesco"
+PUBLIC_HF_OWNER = "OSUblaserlab"
 PUBLIC_HF_REPO = "zf_cht_cell_counter"
 HF_ID_DEFAULT = os.getenv("ZF_CHT_HF_OWNER", PUBLIC_HF_OWNER)
 HF_REPO_DEFAULT = os.getenv("ZF_CHT_HF_REPO", PUBLIC_HF_REPO)

@@ -7,7 +7,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-from .config import DATASET_DOI, MANIFEST_FILENAME, SPLITS
+from .config import MANIFEST_FILENAME, SPLITS, dataset_doi
 from ..utils.input_rules import BLOCKED_IMAGE_SUFFIXES
 
 GROUPS = {
@@ -138,6 +138,7 @@ def check_limits(entries, manifest_bytes, quota):
 
 def package(sources, output, target_bytes=10_000_000_000, *, base=Path("."),
             record_quota=DEFAULT_QUOTA, release_version="1.0.0"):
+    doi = dataset_doi()
     if target_bytes <= 0 or not 0 < record_quota <= 200_000_000_000:
         raise ValueError("Target must be positive; approved record quota must be between 1 byte and 200 GB")
     samples, report, roots = inventory(sources, base)
@@ -167,7 +168,7 @@ def package(sources, output, target_bytes=10_000_000_000, *, base=Path("."),
     entries.append(write_archive(output, "zf-cell-counter-examples.zip", "examples", examples))
     provenance = [{"group": s["group"], "split": s["split"], "relative_source_filename": s["relative"],
                    "sha256": sha256(s["files"][0])} for s in examples]
-    manifest = {"schema_version": 1, "doi": DATASET_DOI, "release_version": release_version,
+    manifest = {"schema_version": 1, "doi": doi, "release_version": release_version,
                 "archives": entries, "examples": provenance}
     manifest_path = output / MANIFEST_FILENAME
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")

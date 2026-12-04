@@ -36,7 +36,7 @@ class ModelFileResolutionTests(unittest.TestCase):
         }
         revision = "7342210a59633f2942931a05416d2b1f4f2272c1"
         self.assertEqual(models.HF_REVISION_DEFAULT, revision)
-        self.assertEqual((models.HF_ID_DEFAULT, models.HF_REPO_DEFAULT), ("xvesco", "zf_cht_cell_counter"))
+        self.assertEqual((models.HF_ID_DEFAULT, models.HF_REPO_DEFAULT), ("OSUblaserlab", "zf_cht_cell_counter"))
         hub = types.SimpleNamespace(hf_hub_download=unittest.mock.Mock(return_value="/cache/file"))
         with patch.dict(sys.modules, {"huggingface_hub": hub}):
             for name, paths in expected.items():
@@ -44,7 +44,7 @@ class ModelFileResolutionTests(unittest.TestCase):
                 for filename in paths.values():
                     models.get_cached_file(filename, hf_id=models.HF_ID_DEFAULT, hf_repo=models.HF_REPO_DEFAULT)
                     hub.hf_hub_download.assert_called_with(
-                        repo_id="xvesco/zf_cht_cell_counter", filename=filename, revision=revision, token=False,
+                        repo_id="OSUblaserlab/zf_cht_cell_counter", filename=filename, revision=revision, token=False,
                     )
 
     def test_no_local_mirror_uses_hugging_face_cache(self):
@@ -272,7 +272,7 @@ class ModelFileResolutionTests(unittest.TestCase):
                 self.assertTrue(cfg.cht.checkpoint_path.is_file())
             self.assertTrue(all(c["revision"] == "selectedsha" for c in calls))
             self.assertTrue(
-                all(c["repo_id"] == "xvesco/zf_cht_cell_counter" for c in calls)
+                all(c["repo_id"] == "OSUblaserlab/zf_cht_cell_counter" for c in calls)
             )
             self.assertTrue(
                 any(c["filename"] == "models/keyence/cht/checkpoint.pth" for c in calls)

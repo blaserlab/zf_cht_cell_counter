@@ -3,6 +3,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -48,12 +49,13 @@ class PackagingTests(unittest.TestCase):
             report = packaging.package(self.sources, output, base=self.root, **kwargs)
         return output, report
 
+    @patch.dict(os.environ, {'ZF_CHT_DATASET_DOI': ''})
     def test_mapping_triplet_bytes_and_manifest(self):
         output, report = self.package()
         self.assertEqual(report['complete_triplets'], 24)
         manifest = json.loads((output / 'dataset-manifest.json').read_text())
         self.assertNotIn(str(self.root), json.dumps(manifest))
-        self.assertEqual(manifest['doi'], '10.5281/zenodo.23440804')
+        self.assertIsNone(manifest['doi'])
         self.assertEqual(report['zip_count'], 2)
         self.assertEqual(report['upload_file_count'], 3)
         with zipfile.ZipFile(output / 'zf-cell-counter-data-001.zip') as archive:
@@ -212,6 +214,17 @@ class DownloadTests(unittest.TestCase):
             with patch.object(download, 'open_url', side_effect=AssertionError('cache not reused')):
                 download.download_file('http://fixture', target, len(data), digest)
 
+    def test_download_without_usable_doi_has_no_side_effects(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(download, 'open_url') as http:
+            root = Path(tmp)
+            for value in ('', '  ', 'invalid'):
+                with self.subTest(value=value), patch.dict(os.environ, {'ZF_CHT_DATASET_DOI': value}):
+                    with self.assertRaisesRegex(ValueError, 'ZF_CHT_DATASET_DOI'):
+                        download.fetch('examples', root/'out', root/'cache')
+            http.assert_not_called()
+            self.assertEqual(list(root.iterdir()), [])
+
+    @patch.dict(os.environ, {'ZF_CHT_DATASET_DOI': '10.5281/zenodo.1'})
     def test_installed_cli_end_to_end_at_http_boundary(self):
         """Both installed commands, fake record API, real streamed archive bytes."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -225,12 +238,14 @@ class DownloadTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             release = root/'release'
             manifest = json.loads((release/'dataset-manifest.json').read_text())
+            self.assertEqual(manifest['doi'], os.environ['ZF_CHT_DATASET_DOI'])
             requested = []
             record = {'files': [{'key': p.name, 'links': {'self': 'http://fixture/'+p.name}} for p in release.iterdir() if p.name != 'packaging-report.json']}
 
             def open_fixture(url):
                 requested.append(url.rsplit('/',1)[-1])
                 if '/api/records/' in url:
+                    self.assertEqual(url, 'https://zenodo.org/api/records/1')
                     return io.BytesIO(json.dumps(record).encode())
                 return (release/url.rsplit('/',1)[-1]).open('rb')
 

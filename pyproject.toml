@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "zf_cht_cell_counter"
-version = "1.0.2"
+version = "1.0.4"
 dependencies = [
   "matplotlib>=3.10,<3.11",
   "numpy>=1.26.4,<3",

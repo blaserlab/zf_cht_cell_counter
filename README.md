@@ -6,25 +6,26 @@ models support the repo's Keyence and chemical-screen imaging domains.
 
 ## Install
 
-Use Python 3.10 or newer in a virtual environment:
+Download `zf_cht_cell_counter-1.0.4.tar.gz` from the [software and examples record](https://doi.org/10.5281/zenodo.24786595).
+From the download directory, install it in a Python 3.10 or newer virtual environment:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install 'git+https://github.com/blaserlab/zf_cht_cell_counter.git'
+python -m pip install ./zf_cht_cell_counter-1.0.4.tar.gz
 ```
 
 PyTorch uses CUDA when available and otherwise CPU. See
-[installation](docs/installation.md) for CPU wheels, GPU setup, ND2 support,
-local development, and tests. Dataset downloads are always explicit; installation
-does not download datasets or pretrained models, which are automatically downloaded
-from [Hugging Face](https://huggingface.co/xvesco/zf_cht_cell_counter).
+[installation](docs/installation.md) for installation from GitHub, CPU and GPU setup, ND2 support, and tests.
+On first use, the counter downloads pretrained models from the
+[Blaser Lab Hugging Face repository](https://huggingface.co/OSUblaserlab/zf_cht_cell_counter).
 
 ## Run the six reviewer images
 
-Download `sample_images.zip` from the manuscript review materials. In the directory
-where you saved the ZIP, run:
+Download `sample_images.zip` and the reference counts CSV from the same
+[software and examples record](https://doi.org/10.5281/zenodo.24786595). In the
+directory containing the ZIP, run:
 
 ```bash
 unzip sample_images.zip
@@ -32,12 +33,13 @@ run_count --img_dir ./sample_images --img_type combined --mode full \
   --cht_preprocessing_backend cv2_roi_local --batch_size 1 --inf_dir ./results/combined
 ```
 
-The first run downloads the pretrained models from Hugging Face. The six PNGs
+The six PNGs
 can be processed on CPU with the base installation.
 
 Open `results/combined/combined_cellcounts_<date>.csv` and compare the
-`file` and `cell_count` columns. These are model predictions from a Linux CPU
-run at commit `e961114` with the command above. Counts matched on repeat runs.
+`file` and `cell_count` columns against the reference CSV, matching rows by filename.
+The table below shows the original Linux CPU reference run at commit `e961114`.
+Counts can differ slightly between systems.
 Cell-size summaries can vary because the algorithm samples starting points
 when splitting a cluster into individual cells.
 
@@ -91,6 +93,8 @@ required by the current training pipeline, including in tail mode.
 Read the [laboratory annotation protocol](docs/annotation_protocol.md)
 and [fine-tuning instructions](docs/workflows.md#fine-tune-on-newly-annotated-images)
 before preparing a training run.
+
+The [manuscript analysis code and R data package](https://doi.org/10.5281/zenodo.24786496) are available separately.
 
 ## Guides
 

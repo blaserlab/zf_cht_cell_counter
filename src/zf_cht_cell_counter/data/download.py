@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 from urllib.request import urlopen
 from urllib.error import HTTPError, URLError
 
-from .config import DATASET_DOI, MANIFEST_FILENAME
+from .config import MANIFEST_FILENAME, dataset_doi
 from .package import sha256
 
 
@@ -22,13 +22,16 @@ def open_url(url):
 
 
 def published_files():
-    record_id = DATASET_DOI.rsplit(".", 1)[-1]
+    doi = dataset_doi()
+    if doi is None:
+        raise ValueError("No dataset DOI is configured. Set ZF_CHT_DATASET_DOI to the published dataset DOI.")
+    record_id = doi.rsplit(".", 1)[-1]
     try:
         with open_url(f"https://zenodo.org/api/records/{record_id}") as response:
             record = json.load(response)
     except HTTPError as error:
         if error.code in (401, 403, 404):
-            raise ValueError(f"Zenodo record {DATASET_DOI} is unpublished, private, or unavailable") from error
+            raise ValueError(f"Zenodo record {doi} is unpublished, private, or unavailable") from error
         raise
     links = {f["key"]: f["links"].get("content") or f["links"].get("self")
              for f in record.get("files", [])}

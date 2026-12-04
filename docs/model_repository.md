@@ -7,9 +7,11 @@ external to the installed package and is reused automatically.
 
 ## Selection, cache, and explicit revisions
 
-The actual default model repository is **`xvesco/zf_cht_cell_counter`**. Owner and
-repository overrides are `ZF_CHT_HF_OWNER` and `ZF_CHT_HF_REPO`. The public repository downloads anonymously. Custom repositories use the standard Hugging Face credentials.
-Override it explicitly before running either inference or pretrained fine-tuning:
+The default model repository is [OSUblaserlab/zf_cht_cell_counter](https://huggingface.co/OSUblaserlab/zf_cht_cell_counter).
+Inference and pretrained fine-tuning use the [pinned model revision](https://huggingface.co/OSUblaserlab/zf_cht_cell_counter/tree/7342210a59633f2942931a05416d2b1f4f2272c1)
+and download its files anonymously. To select another repository, set
+`ZF_CHT_HF_OWNER` and `ZF_CHT_HF_REPO`. Custom repositories use the standard
+Hugging Face credentials. To select a revision explicitly:
 
 ```bash
 export ZF_CHT_HF_REVISION=7342210a59633f2942931a05416d2b1f4f2272c1

@@ -1,8 +1,13 @@
 # Download public datasets
 
-The reserved DOI in `src/zf_cht_cell_counter/data/config.py` (`DATASET_DOI`) is
-`10.5281/zenodo.23440804`. The maintainer must publish the record and set its final
-version-specific DOI there. Live downloading remains pending publication.
+The annotated dataset has no assigned DOI. You can run `zf_package_data` now.
+It writes `"doi": null` in `dataset-manifest.json` by default. Once Zenodo assigns
+the dataset version a DOI, set `ZF_CHT_DATASET_DOI` to that bare DOI before
+packaging, or enter the DOI directly in the existing manifest before upload.
+
+After publication, set `ZF_CHT_DATASET_DOI` to the dataset version's DOI in
+your shell before running either download command. The six reviewer PNGs can
+be used directly with `run_count` without setting this variable.
 
 ```bash
 zf_download_data examples --destination ./data
