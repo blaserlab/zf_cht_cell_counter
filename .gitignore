@@ -15,3 +15,6 @@ __pycache__/
 *.pth
 *.pt
 /work/
+
+# Local Pixi state. Commit pixi.lock.
+/.pixi/

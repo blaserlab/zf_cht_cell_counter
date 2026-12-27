@@ -80,3 +80,39 @@ requested at runtime. Keep datasets and outputs outside the checkout.
 
 Continue with the [example and counting workflow](workflows.md) or
 [dataset downloads](datasets.md).
+
+## Pixi on Linux x86-64
+
+Run from the repository root with Pixi 0.87.0. The editable installation
+uses this checkout and reads its dependencies from `pyproject.toml`.
+Local edits to Python source are visible immediately. The default environment
+uses Python 3.12 and CPU wheels. Run the following in a clean shell without
+another Python environment activated.
+
+```bash
+pixi install --locked
+pixi run --locked run_count --help
+pixi run --locked test
+pixi run --locked check-cli
+```
+
+For a machine with a compatible NVIDIA driver, select the GPU environment
+explicitly. This example uses the CUDA 12.8 wheels. Verify a real CUDA
+operation before submitting a long job.
+
+```bash
+pixi install --locked -e gpu
+pixi run --locked -e gpu python -c 'import torch; print(torch.cuda.get_device_name(0), torch.ones(1, device="cuda").item())'
+pixi run --locked -e gpu train_count --help
+```
+
+Use the README example with `pixi run --locked run_count` for CPU or
+`pixi run --locked -e gpu run_count` for GPU. Pass the same image and
+output arguments, using separate output directories. Keep input images,
+model caches and output files outside the checkout. The base environments
+do not install the optional annotation GUI or ND2 dependencies.
+
+When first adding Pixi or deliberately changing dependencies, run
+`pixi lock`, then repeat the locked checks. Commit `pixi.toml` and
+`pixi.lock` together. Keep `.pixi/` local. A detached installation can
+link this directory to a private environment outside the project.
